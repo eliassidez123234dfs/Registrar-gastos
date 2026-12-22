@@ -2,8 +2,8 @@
 
 Aplicacion web progresiva (PWA) adaptable a movil y escritorio para el control personal de gastos diarios y entre semana, gastos fijos mensuales, ingresos mensuales o quincenales ("la 15"), regalos recibidos y dados con recordatorios, y prestamos rapidos.
 
-Version actual: `1.2.0`
-Estado: Estable en desarrollo
+Version actual: `1.3.0`
+Estado: Refactorizacion arquitectonica FSD completada
 Lenguaje principal: TypeScript
 Licencia: Por definir por el propietario del repositorio
 
@@ -50,8 +50,8 @@ Claro centraliza las finanzas cotidianas en una sola interfaz rapida para telefo
 
 ## Arquitectura y stack tecnologico
 
-Arquitectura actual: **SPA/PWA modular por capas** con cliente directo a Firebase.
-Arquitectura propuesta para reestructuracion: **Arquitectura por Funcionalidades (Feature-Sliced Design simplificado)** con capa de dominio independiente y adaptadores de persistencia. El analisis comparativo completo se encuentra en [docs/07-arquitectura-y-propuestas.md](./docs/07-arquitectura-y-propuestas.md).
+Arquitectura actual: **Feature-Sliced Design simplificado** (`app`, `pages`, `widgets`, `features`, `entities`, `shared`) con flujo de dependencias unidireccional y cliente directo a Firebase.
+El analisis comparativo y el registro de la implementacion se encuentran en [docs/07-arquitectura-y-propuestas.md](./docs/07-arquitectura-y-propuestas.md).
 
 | Capa | Tecnologia |
 | :--- | :--- |
@@ -86,13 +86,39 @@ Arquitectura propuesta para reestructuracion: **Arquitectura por Funcionalidades
 │   ├── pwa-512x512.png
 │   └── pwa-maskable-512x512.png
 ├── src/
-│   ├── components/
-│   ├── hooks/
-│   ├── services/
-│   ├── types/
-│   ├── utils/
-│   ├── App.tsx
-│   ├── firebase.ts
+│   ├── app/
+│   │   ├── model/
+│   │   ├── providers/
+│   │   └── App.tsx
+│   ├── pages/
+│   │   ├── expenses/
+│   │   ├── gifts/
+│   │   ├── incomes/
+│   │   ├── loans/
+│   │   ├── overview/
+│   │   └── settings/
+│   ├── widgets/
+│   │   ├── app-shell/
+│   │   ├── overview-panels/
+│   │   └── quick-add-sheet/
+│   ├── features/
+│   │   ├── analytics/
+│   │   ├── auth/
+│   │   ├── expenses/
+│   │   ├── gift-reminders/
+│   │   ├── gifts/
+│   │   ├── incomes/
+│   │   ├── loans/
+│   │   ├── pwa-install/
+│   │   ├── recurring-expenses/
+│   │   └── settings/
+│   ├── entities/
+│   │   └── finance/
+│   ├── shared/
+│   │   ├── api/firebase/
+│   │   ├── hooks/
+│   │   ├── lib/
+│   │   └── ui/
 │   ├── index.css
 │   └── main.tsx
 ├── CHANGELOG.md

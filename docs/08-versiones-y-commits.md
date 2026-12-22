@@ -126,16 +126,23 @@ git push origin main --tags
 
 ---
 
-## 6. Siguiente version planificada (`v1.3.0` — Reestructuracion arquitectonica)
+## 6. Estado de la version `v1.3.0` (implementada, sin commits ejecutados)
 
-Commits previstos al ejecutar la migracion a **Feature-Sliced Design simplificado** descrita en [07-arquitectura-y-propuestas.md](./07-arquitectura-y-propuestas.md):
+La reestructuracion bajo **Feature-Sliced Design simplificado** ya esta aplicada en el codigo fuente (`package.json` en `1.3.0`) y verificada con `npm run lint` (`tsc --noEmit`) y `npm run build` (`vite build`). No se ejecutaron pruebas unitarias automatizadas (no existe un runner configurado en `package.json`), ni se realizaron `git commit` ni `git push`.
 
-1. `refactor(shared): move common ui hooks firebase and pure libs into src/shared`
-2. `refactor(loans): extract loans feature module with api hook and view`
-3. `refactor(gifts): extract gifts and reminders feature module`
-4. `refactor(incomes): extract incomes feature module`
-5. `refactor(expenses): extract expenses and recurring expenses feature module`
-6. `refactor(summary): extract overview analytics feature module`
-7. `refactor(settings): extract settings backup and categories feature module`
-8. `refactor(app): slim app shell with providers and lazy loaded views`
-9. `docs(arch): update technical manual to reflect final feature-sliced tree`
+### Cambios reales incluidos en `v1.3.0`
+- Capas `src/shared/` y `src/entities/finance/` con centralizacion de Firebase, helpers por propietario, utilidades de fecha/numero/descarga y `ConfirmDeleteButton`.
+- Slices independientes en `src/features/` (`auth`, `pwa-install`, `analytics`, `expenses`, `recurring-expenses`, `incomes`, `gifts`, `gift-reminders`, `loans`, `settings`).
+- Widgets en `src/widgets/` (`app-shell`, `overview-panels`, `quick-add-sheet`).
+- Paginas en `src/pages/` (`overview`, `expenses`, `incomes`, `gifts`, `loans`, `settings`).
+- Shell y orquestacion en `src/app/` (`App.tsx`, `model/useFinanceWorkspace.ts`, `model/usePreferences.ts`, `providers/ErrorBoundary.tsx`).
+- Eliminacion de archivos legados (`src/App.tsx`, `src/firebase.ts`, `src/types/`, `src/utils/`, `src/services/`, `src/hooks/`, `src/components/`).
+- Correcciones puntuales: `OperationType.GET` vs `CREATE` en `fetchOrCreateUserSettings`, bloqueo de `Escape` durante el guardado en `QuickAddSheet`, `try/catch` en mutaciones y paginacion de `useFinanceWorkspace`, y validacion por registro en `importBackup`.
+- Actualizacion de `package.json`, `README.md`, `CHANGELOG.md` y documentos en `docs/`.
+
+### Sugerencia de mensaje de commit si autorizas publicar en GitHub
+```bash
+git add .
+git commit -m "refactor(arch): restructure src into feature-sliced design v1.3.0"
+git tag -a v1.3.0 -m "Release v1.3.0 - reestructuracion feature-sliced design"
+```

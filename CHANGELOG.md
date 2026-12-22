@@ -6,6 +6,33 @@ El formato sigue la convencion de **Keep a Changelog** y el versionado utiliza *
 
 ---
 
+## [1.3.0] - 2026-12-22
+
+### Modificado
+- Reestructuracion completa de `src/` bajo **Feature-Sliced Design simplificado** en 6 capas (`app`, `pages`, `widgets`, `features`, `entities`, `shared`) con 78 archivos TypeScript y dependencias estrictamente unidireccionales (sin importaciones entre features ni ciclos).
+- Centralizacion de la inicializacion de Firebase y de operaciones genericas por propietario en `src/shared/api/firebase/` (`client.ts`, `errors.ts`, `firestore-helpers.ts`).
+- Division de `src/App.tsx` (ahora 268 lineas) delegando la orquestacion de datos en `src/app/model/useFinanceWorkspace.ts` (504 lineas), preferencias locales en `src/app/model/usePreferences.ts` y layout en `src/widgets/app-shell/`.
+- Descomposicion de formularios y paneles en slices de `src/features/`, y de tarjetas de resumen en `src/widgets/overview-panels/`.
+- Deduplicacion de logica comun: `resolveFortnightSlot` y `getFortnightSlotFromDate` en `entities/finance/model/income-rules.ts`, `PAYMENT_METHODS` en `entities/finance/model/types.ts`, `parseDecimalInput` y `roundMoney` en `shared/lib/number.ts`, `computeIncomeTotals` en `features/analytics/model/summary.ts`, y `ConfirmDeleteButton` en `shared/ui/ConfirmDeleteButton.tsx`.
+- Eliminacion de archivos legados (`src/App.tsx`, `src/firebase.ts`, `src/types/`, `src/utils/`, `src/services/`, `src/hooks/`, `src/components/`).
+- Actualizacion de `package.json` a version `1.3.0` y sincronizacion de `README.md` y documentos en `docs/`.
+
+### Corregido
+- `fetchOrCreateUserSettings` en `src/features/settings/api.ts` ahora distingue errores de lectura inicial (`OperationType.GET`) de errores de creacion (`OperationType.CREATE`).
+- `QuickAddSheet` ahora protege el cierre por tecla `Escape` cuando `submitting` es verdadero, igualando el comportamiento del clic fuera de la ventana.
+- `useFinanceWorkspace` envuelve las operaciones de mutacion y paginacion en `try/catch` con mensajes amigables al usuario (`getUserFriendlyErrorMessage`) y estado `loadingMoreExpenses`.
+- `importBackup` valida cada registro del respaldo JSON contra los validadores de dominio antes de escribir en Firestore, omitiendo e informando registros invalidos.
+
+### Verificado
+- `tsc --noEmit` (`npm run lint`) y `vite build` (`npm run build`) ejecutados sin errores tras la limpieza final.
+- No se ejecutaron pruebas unitarias automatizadas (el proyecto no tiene un runner de tests configurado en `package.json`).
+- No se realizaron commits ni publicaciones en GitHub.
+
+### Sin cambios
+- Diseno visual, experiencia de usuario, funcionalidades existentes, esquema `firebase-blueprint.json` y reglas `firestore.rules`.
+
+---
+
 ## [1.2.0] - 2026-12-22
 
 ### Agregado

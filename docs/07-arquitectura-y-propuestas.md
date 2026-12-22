@@ -111,10 +111,52 @@ Desplaza toda la logica y acceso a datos detras de un servidor Express con base 
 
 ---
 
-## 5. Plan de reestructuracion por fases (sin romper produccion)
+## 5. Estado de implementacion (version `1.3.0`)
 
-1. **Fase 1 — Base compartida (`shared/`)**: mover utilidades puras (`date.ts`, `money.ts`, `sort.ts`, `csv.ts`), `firebase.ts`, `ErrorBoundary`, `PWAInstallButton`, `usePWAInstall` y `useOnlineStatus` a `src/shared/`.
-2. **Fase 2 — Extraccion de features independientes**: crear `src/features/loans/`, `src/features/gifts/`, `src/features/incomes/` y `src/features/expenses/` moviendo sus vistas, tipos, validadores, servicios Firestore y un hook controlador por feature.
-3. **Fase 3 — Modulo de resumen y ajustes**: extraer `src/features/summary/` (solo consume datos agregados) y `src/features/settings/` (divisa, metas, categorias, respaldo JSON/CSV, borrado).
-4. **Fase 4 — Shell ligero (`src/app/`)**: reducir `App.tsx` a menos de 150 lineas delegando autenticacion a `AuthProvider`, preferencias a `PreferencesProvider` y carga diferida de vistas.
-5. **Fase 5 — Validacion y optimizacion**: agregar pruebas unitarias para `shared/lib` y `features/*/validators.ts`, dividir el bundle con `React.lazy` y verificar compilacion y reglas Firestore.
+La reestructuracion se ejecuto en fases verificables con `tsc --noEmit` (`npm run lint`) y `vite build` (`npm run build`), adaptando la Opcion B a la jerarquia completa de **Feature-Sliced Design simplificado** (`app`, `pages`, `widgets`, `features`, `entities`, `shared`).
+
+### Arquitectura final implementada
+
+```text
+src/
+├── app/
+│   ├── model/        (useFinanceWorkspace.ts, usePreferences.ts)
+│   ├── providers/    (ErrorBoundary.tsx)
+│   └── App.tsx
+├── pages/
+│   ├── overview/
+│   ├── expenses/
+│   ├── incomes/
+│   ├── gifts/
+│   ├── loans/
+│   └── settings/
+├── widgets/
+│   ├── app-shell/
+│   ├── overview-panels/
+│   └── quick-add-sheet/
+├── features/
+│   ├── analytics/
+│   ├── auth/
+│   ├── expenses/
+│   ├── gift-reminders/
+│   ├── gifts/
+│   ├── incomes/
+│   ├── loans/
+│   ├── pwa-install/
+│   ├── recurring-expenses/
+│   └── settings/
+├── entities/
+│   └── finance/
+└── shared/
+    ├── api/firebase/
+    ├── hooks/
+    ├── lib/
+    └── ui/
+```
+
+### Resultados verificados
+1. **Separacion de responsabilidades**: `src/app/App.tsx` bajo a 268 lineas; la orquestacion de datos vive en `src/app/model/useFinanceWorkspace.ts` (504 lineas), las preferencias locales en `usePreferences.ts` y la navegacion en `widgets/app-shell/`.
+2. **Flujo de dependencias limpio**: `main.tsx -> app -> pages -> widgets -> features -> entities -> shared`. Se verifico ausencia de importaciones cruzadas entre `features/`, ausencia de importaciones ascendentes hacia `pages/` y ausencia de uso de `any` en `src/`.
+3. **Acceso a Firebase centralizado**: unicamente `shared/api/firebase/client.ts`, `shared/api/firebase/firestore-helpers.ts` y `features/settings/api.ts` importan `firebase/firestore` en tiempo de ejecucion (`entities/finance/model/types.ts` usa solo `import type { Timestamp }`).
+4. **Correcciones tecnicas aplicadas**: separacion de `OperationType.GET` y `OperationType.CREATE` en `fetchOrCreateUserSettings`, bloqueo de cierre con `Escape` durante el guardado en `QuickAddSheet`, manejo de errores con `try/catch` en mutaciones y paginacion de `useFinanceWorkspace`, y validacion por registro al importar respaldos JSON.
+5. **Pendiente para futuras versiones**: no hay aun una suite de pruebas unitarias automatizadas configurada en `package.json`, y la carga diferida (`React.lazy`) por pagina puede incorporarse si el tamano del bundle lo amerita.

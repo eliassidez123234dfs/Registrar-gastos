@@ -1,20 +1,43 @@
-# 05. Manual Técnico
+# 05. Manual Tecnico
 
 ## 1. Arquitectura general
 
-**Claro** es una aplicación SPA/PWA construida con **React 19**, **TypeScript**, **Vite 8** y **Tailwind CSS v4**, conectada directamente a **Firebase Authentication** y **Cloud Firestore** sin servidor propio de base de datos.
+**Claro** (`1.3.0`) es una aplicacion SPA/PWA construida con **React 19**, **TypeScript**, **Vite 8** y **Tailwind CSS v4**, conectada directamente a **Firebase Authentication** y **Cloud Firestore** sin servidor propio de base de datos.
 
-### Estructura de módulos principales
+A partir de la version `1.3.0`, el codigo fuente sigue **Feature-Sliced Design simplificado** en 6 capas (78 archivos `.ts`/`.tsx`) con flujo de dependencias estrictamente unidireccional:
 
-- `src/main.tsx` — Punto de entrada de React.
-- `src/App.tsx` — Shell principal, estado global de sesión, carga paginada, navegación móvil/escritorio, modo oscuro, modo privacidad y aviso sin conexión.
-- `src/firebase.ts` — Inicialización del SDK de Firebase con `firestoreDatabaseId` explícito, `testConnection()` y `handleFirestoreError()`.
-- `src/types/finance.ts` — Contratos TypeScript, constantes de validación (`FIELD_LIMITS`) sincronizadas con `firebase-blueprint.json`, y etiquetas en español.
-- `src/utils/finance.ts` — Lógica pura: formato monetario y ocultación, cálculo de entre semana (L–V) y quincenas (1–15 / 16–fin), ordenamiento, presupuesto diario disponible, desglose por categoría, validadores espejo y generación CSV/JSON.
-- `src/services/firestoreService.ts` — Repositorio tipado para CRUD de las 6 subcolecciones + `UserSettings`, importación JSON y borrado total.
-- `src/hooks/usePWAInstall.ts` — Detección de `beforeinstallprompt`, modo `standalone` e iOS Safari.
-- `src/hooks/useOnlineStatus.ts` — Detección de conectividad del navegador.
-- `src/components/` — Vistas modulares (`AuthGate`, `OverviewView`, `ExpensesView`, `IncomesView`, `GiftsView`, `LoansView`, `SettingsView`, `QuickAddSheet`, `PWAInstallButton`, `ErrorBoundary`).
+```text
+main.tsx -> app -> pages -> widgets -> features -> entities -> shared
+```
+
+### Estructura real de capas en `src/`
+
+- `src/main.tsx` — Punto de entrada de React (monta `src/app/App.tsx`).
+- `src/app/` — Arranque y orquestacion general:
+  - `App.tsx` (268 lineas) — Composicion principal, manejo de sesion, seleccion de pagina y modal rapido.
+  - `model/useFinanceWorkspace.ts` (504 lineas) — Carga inicial, paginacion de gastos (`loadingMoreExpenses`), mutaciones con `try/catch` y `getUserFriendlyErrorMessage`, e importacion validada de respaldos JSON.
+  - `model/usePreferences.ts` — Preferencias locales (tema claro/oscuro y modo privacidad).
+  - `providers/ErrorBoundary.tsx` — Barrera global de errores React.
+- `src/pages/` — Paginas completas: `overview`, `expenses`, `incomes`, `gifts`, `loans` y `settings` (cada una con `ui/<Nombre>Page.tsx` e `index.ts`).
+- `src/widgets/` — Bloques grandes de interfaz:
+  - `app-shell/` — Navegacion lateral/inferior, barra superior y aviso sin conexion.
+  - `overview-panels/` — `WeeklySpendingChart`, `FortnightProgressCard`, `CategoryBreakdownCard` y `RecentFeedCard`.
+  - `quick-add-sheet/` — Hoja/modal de registro rapido (cierra al presionar fuera o con `Escape`, bloqueando ambos mientras `submitting` es verdadero).
+- `src/features/` — Slices de negocio independientes (sin importaciones entre si):
+  - `auth/` — `api.ts` (`subscribeToAuthChanges`, `signInWithGoogle`, `signOutUser`, `getAuthErrorMessage`) y `ui/AuthGate.tsx`.
+  - `pwa-install/` — `model/usePWAInstall.ts` y `ui/PWAInstallButton.tsx`.
+  - `analytics/` — `model/summary.ts` (`computeMonthSummary`, `computeDailyAllowance`, `computeIncomeTotals`).
+  - `expenses/`, `recurring-expenses/`, `incomes/`, `gifts/`, `gift-reminders/`, `loans/` — Cada uno encapsula `api.ts`, `model/validation.ts` y su formulario o panel en `ui/`.
+  - `settings/` — `api.ts` (`fetchOrCreateUserSettings` diferenciando `OperationType.GET` y `OperationType.CREATE`), `model/validation.ts` y `model/backup.ts` (`buildCSV`, `buildBackupJSON`, `parseBackupPayload`).
+- `src/entities/finance/` — Tipos y reglas puras del dominio: `model/types.ts` (incluye `PAYMENT_METHODS` y `Timestamp` solo como tipo), `categories.ts`, `income-rules.ts` (`getFortnightSlotFromDate`, `resolveFortnightSlot`), `formatters.ts` y `sorting.ts`.
+- `src/shared/` — Infraestructura y utilidades reutilizables:
+  - `api/firebase/` — `client.ts` (inicializacion centralizada), `errors.ts` (`handleFirestoreError`, `getUserFriendlyErrorMessage`) y `firestore-helpers.ts` (`listOwnerDocs`, `createOwnerDoc`, `updateOwnerDoc`, `deleteOwnerDoc`, `deleteOwnerCollection`, `sanitizeText`, `DEFAULT_PAGE_SIZE = 200`).
+  - `hooks/useOnlineStatus.ts` — Deteccion de conectividad del navegador.
+  - `lib/` — `date.ts`, `number.ts` (`roundMoney`, `parseDecimalInput`) y `download.ts` (`escapeCSV`, `triggerFileDownload`).
+  - `ui/` — `ConfirmDeleteButton.tsx` y `Toast.tsx`.
+
+### Acceso a Firestore en el codigo
+Solo tres modulos importan valores en tiempo de ejecucion desde `firebase/firestore`: `src/shared/api/firebase/client.ts`, `src/shared/api/firebase/firestore-helpers.ts` y `src/features/settings/api.ts` (mas la importacion solo de tipo `Timestamp` en `src/entities/finance/model/types.ts`). Ninguna pagina ni widget accede directamente a Firestore.
 
 ---
 
