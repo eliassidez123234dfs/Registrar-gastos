@@ -275,6 +275,11 @@ export function QuickAddSheet({
       role="dialog"
       aria-modal="true"
       aria-label={isEditing ? 'Editar registro' : 'Nuevo registro'}
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !submitting) {
+          onClose();
+        }
+      }}
     >
       <div className="w-full sm:max-w-lg max-h-[92vh] flex flex-col bg-white dark:bg-slate-900 rounded-t-3xl sm:rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xl overflow-hidden">
         {/* Drag handle on mobile */}
