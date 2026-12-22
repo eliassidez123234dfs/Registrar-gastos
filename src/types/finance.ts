@@ -1,8 +1,10 @@
 import { Timestamp } from 'firebase/firestore';
 
+/** Códigos de divisa ISO 4217 soportados en la aplicación. */
 export type CurrencyCode = 'MXN' | 'USD' | 'COP' | 'EUR' | 'ARS' | 'CLP';
 
-export type ExpenseCategory =
+/** Categorías base predefinidas para gastos cotidianos. */
+export type DefaultExpenseCategory =
   | 'comida'
   | 'transporte'
   | 'servicios'
@@ -11,30 +13,52 @@ export type ExpenseCategory =
   | 'ocio'
   | 'otros';
 
+/** Categoría de gasto: puede ser una predefinida o una personalizada creada por el usuario. */
+export type ExpenseCategory = DefaultExpenseCategory | string;
+
+/** Métodos de pago admitidos en gastos y pagos fijos. */
 export type PaymentMethod = 'efectivo' | 'debito' | 'credito' | 'transferencia';
 
+/** Frecuencia de un registro de ingreso. */
 export type IncomeFrequency = 'quincenal' | 'mensual' | 'extra';
 
+/** Corte quincenal: `1` (días 1–15), `2` (días 16–fin de mes) o `0` (no aplica). */
 export type FortnightSlot = 0 | 1 | 2;
 
+/** Dirección de un regalo: recibido por el usuario o entregado a otra persona. */
 export type GiftDirection = 'recibido' | 'dado';
 
+/** Modalidad de un regalo: dinero en efectivo/transferencia u objeto físico. */
 export type GiftKind = 'dinero' | 'objeto';
 
-export type ActiveTab = 'resumen' | 'gastos' | 'ingresos' | 'regalos' | 'ajustes';
+/** Dirección de un préstamo rápido. */
+export type LoanDirection = 'me_deben' | 'debo';
 
+/** Estado de liquidación de un préstamo rápido. */
+export type LoanStatus = 'pendiente' | 'pagado';
+
+/** Vistas principales de navegación dentro de Claro. */
+export type ActiveTab = 'resumen' | 'gastos' | 'ingresos' | 'regalos' | 'prestamos' | 'ajustes';
+
+/** Pestañas disponibles dentro del modal de registro rápido. */
 export type QuickAddMode = 'gasto' | 'ingreso' | 'regalo';
 
+/** Criterios de ordenamiento compartidos entre listas. */
+export type SortOption = 'reciente' | 'antiguo' | 'mayor' | 'menor';
+
+/** Preferencias personales y metas de presupuesto almacenadas en `/users/{uid}`. */
 export interface UserSettings {
   userId: string;
   displayName: string;
   currency: CurrencyCode;
   weeklyBudget: number;
   fortnightlyTarget: number;
+  customCategories?: string[];
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
 
+/** Gasto diario, entre semana (L–V) o de fin de semana (S–D). */
 export interface Expense {
   id: string;
   userId: string;
@@ -42,13 +66,14 @@ export interface Expense {
   amount: number;
   category: ExpenseCategory;
   paymentMethod: PaymentMethod;
-  date: string; // YYYY-MM-DD
+  date: string;
   isWeekday: boolean;
   notes: string;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
 
+/** Ingreso quincenal ("la 15"), mensual o extraordinario. */
 export interface Income {
   id: string;
   userId: string;
@@ -56,12 +81,13 @@ export interface Income {
   amount: number;
   frequency: IncomeFrequency;
   fortnightSlot: FortnightSlot;
-  date: string; // YYYY-MM-DD
+  date: string;
   notes: string;
   createdAt: Timestamp;
   updatedAt: Timestamp;
 }
 
+/** Regalo recibido o dado, con impacto opcional en el balance del mes. */
 export interface Gift {
   id: string;
   userId: string;
@@ -72,7 +98,50 @@ export interface Gift {
   title: string;
   estimatedValue: number;
   includeInCashflow: boolean;
-  date: string; // YYYY-MM-DD
+  date: string;
+  notes: string;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+/** Gasto fijo o suscripción recurrente mensual. */
+export interface RecurringExpense {
+  id: string;
+  userId: string;
+  title: string;
+  amount: number;
+  category: ExpenseCategory;
+  paymentMethod: PaymentMethod;
+  dueDay: number;
+  lastPaidMonth: string; // '' o 'YYYY-MM'
+  notes: string;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+/** Recordatorio o wishlist de próximo regalo. */
+export interface GiftReminder {
+  id: string;
+  userId: string;
+  person: string;
+  occasion: string;
+  eventDate: string;
+  idea: string;
+  plannedBudget: number;
+  notes: string;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+/** Préstamo rápido entre personas (me deben o debo). */
+export interface Loan {
+  id: string;
+  userId: string;
+  direction: LoanDirection;
+  person: string;
+  amount: number;
+  date: string;
+  status: LoanStatus;
   notes: string;
   createdAt: Timestamp;
   updatedAt: Timestamp;
@@ -108,24 +177,79 @@ export interface GiftInput {
   notes: string;
 }
 
+export interface RecurringExpenseInput {
+  title: string;
+  amount: number;
+  category: ExpenseCategory;
+  paymentMethod: PaymentMethod;
+  dueDay: number;
+  lastPaidMonth: string;
+  notes: string;
+}
+
+export interface GiftReminderInput {
+  person: string;
+  occasion: string;
+  eventDate: string;
+  idea: string;
+  plannedBudget: number;
+  notes: string;
+}
+
+export interface LoanInput {
+  direction: LoanDirection;
+  person: string;
+  amount: number;
+  date: string;
+  status: LoanStatus;
+  notes: string;
+}
+
 export interface UserSettingsInput {
   displayName: string;
   currency: CurrencyCode;
   weeklyBudget: number;
   fortnightlyTarget: number;
+  customCategories?: string[];
 }
 
-// Validation constants synchronized verbatim with firebase-blueprint.json & firestore.rules
+/** Formato serializable usado para exportar e importar respaldos JSON. */
+export interface BackupPayload {
+  version: number;
+  exportedAt: string;
+  settings?: {
+    displayName: string;
+    currency: CurrencyCode;
+    weeklyBudget: number;
+    fortnightlyTarget: number;
+    customCategories: string[];
+  };
+  expenses: ExpenseInput[];
+  incomes: IncomeInput[];
+  gifts: GiftInput[];
+  recurringExpenses: RecurringExpenseInput[];
+  giftReminders: GiftReminderInput[];
+  loans: LoanInput[];
+}
+
+/**
+ * Límites y patrones de validación sincronizados con `firebase-blueprint.json`
+ * y `firestore.rules` para garantizar integridad cliente-servidor.
+ */
 export const FIELD_LIMITS = {
   titleMax: 80,
   giftTitleMax: 100,
   sourceMax: 80,
   personMax: 80,
   occasionMax: 60,
+  ideaMax: 100,
+  categoryMax: 30,
+  customCategoriesMax: 12,
   notesMax: 280,
   displayNameMax: 80,
   amountMax: 99999999,
   datePattern: /^\d{4}-\d{2}-\d{2}$/,
+  monthPattern: /^(|\d{4}-\d{2})$/,
 } as const;
 
 export const CURRENCY_OPTIONS: { code: CurrencyCode; label: string; locale: string }[] = [
@@ -137,7 +261,17 @@ export const CURRENCY_OPTIONS: { code: CurrencyCode; label: string; locale: stri
   { code: 'CLP', label: 'CLP · Peso chileno', locale: 'es-CL' },
 ];
 
-export const CATEGORY_LABELS: Record<ExpenseCategory, string> = {
+export const DEFAULT_CATEGORY_KEYS: DefaultExpenseCategory[] = [
+  'comida',
+  'transporte',
+  'servicios',
+  'hogar',
+  'salud',
+  'ocio',
+  'otros',
+];
+
+export const CATEGORY_LABELS: Record<DefaultExpenseCategory, string> = {
   comida: 'Comida',
   transporte: 'Transporte',
   servicios: 'Servicios',
@@ -158,6 +292,13 @@ export const FREQUENCY_LABELS: Record<IncomeFrequency, string> = {
   quincenal: 'Quincenal',
   mensual: 'Mensual',
   extra: 'Extra',
+};
+
+export const SORT_LABELS: Record<SortOption, string> = {
+  reciente: 'Más reciente',
+  antiguo: 'Más antiguo',
+  mayor: 'Mayor monto',
+  menor: 'Menor monto',
 };
 
 export const OCCASION_SUGGESTIONS = [

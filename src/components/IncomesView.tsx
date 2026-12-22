@@ -6,6 +6,8 @@ import {
   Income,
   IncomeFrequency,
   IncomeInput,
+  SORT_LABELS,
+  SortOption,
 } from '../types/finance';
 import {
   formatMoney,
@@ -13,6 +15,7 @@ import {
   formatShortDate,
   getFortnightSlotFromDate,
   getTodayISO,
+  sortRecords,
 } from '../utils/finance';
 
 type IncomeFilter = 'todos' | IncomeFrequency;
@@ -21,22 +24,28 @@ interface IncomesViewProps {
   monthPrefix: string;
   incomes: Income[];
   currency: CurrencyCode;
+  masked: boolean;
   onAdd: () => void;
   onEdit: (income: Income) => void;
   onDelete: (incomeId: string) => Promise<void>;
   onQuickRepeat: (input: IncomeInput) => Promise<void>;
 }
 
+/**
+ * Vista de ingresos mensuales, 1ª y 2ª quincena ("la 15") y extras (RF-03, RF-08).
+ */
 export function IncomesView({
   monthPrefix,
   incomes,
   currency,
+  masked,
   onAdd,
   onEdit,
   onDelete,
   onQuickRepeat,
 }: IncomesViewProps) {
   const [filter, setFilter] = useState<IncomeFilter>('todos');
+  const [sortBy, setSortBy] = useState<SortOption>('reciente');
   const [search, setSearch] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [repeating, setRepeating] = useState(false);
@@ -53,12 +62,13 @@ export function IncomesView({
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return monthIncomes.filter((i) => {
+    const list = monthIncomes.filter((i) => {
       if (filter !== 'todos' && i.frequency !== filter) return false;
       if (q && !`${i.source} ${i.notes}`.toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [monthIncomes, filter, search]);
+    return sortRecords(list, sortBy, (item) => item.date, (item) => item.amount);
+  }, [monthIncomes, filter, search, sortBy]);
 
   const totals = useMemo(() => {
     const q1 = monthIncomes
@@ -122,7 +132,9 @@ export function IncomesView({
               className="inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800 px-3.5 py-2.5 text-sm font-medium text-slate-800 dark:text-slate-200 transition-colors min-h-[44px] whitespace-nowrap shrink-0 disabled:opacity-60"
             >
               <RotateCcw className="w-4 h-4" />
-              {repeating ? 'Guardando...' : `Repetir ${latestRecurring.frequency === 'quincenal' ? 'quincena' : 'mes'}`}
+              {repeating
+                ? 'Guardando...'
+                : `Repetir ${latestRecurring.frequency === 'quincenal' ? 'quincena' : 'mes'}`}
             </button>
           )}
           <button
@@ -136,36 +148,37 @@ export function IncomesView({
         </div>
       </div>
 
-      {/* Cut cards */}
+      {/* Cortes */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">1ª quincena (1–15)</p>
           <p className="mt-1.5 font-mono text-lg sm:text-xl font-semibold tabular-nums text-teal-700 dark:text-teal-400 truncate">
-            {formatMoney(totals.q1, currency)}
+            {formatMoney(totals.q1, currency, masked)}
           </p>
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">2ª quincena (16–fin)</p>
           <p className="mt-1.5 font-mono text-lg sm:text-xl font-semibold tabular-nums text-teal-700 dark:text-teal-400 truncate">
-            {formatMoney(totals.q2, currency)}
+            {formatMoney(totals.q2, currency, masked)}
           </p>
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Mensual</p>
           <p className="mt-1.5 font-mono text-lg sm:text-xl font-semibold tabular-nums text-slate-900 dark:text-white truncate">
-            {formatMoney(totals.monthly, currency)}
+            {formatMoney(totals.monthly, currency, masked)}
           </p>
         </div>
         <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4">
           <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Total del mes</p>
           <p className="mt-1.5 font-mono text-lg sm:text-xl font-semibold tabular-nums text-slate-900 dark:text-white truncate">
-            +{formatMoney(totals.all, currency)}
+            {masked ? '' : '+'}
+            {formatMoney(totals.all, currency, masked)}
           </p>
         </div>
       </div>
 
-      {/* Filters */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
+      {/* Filtros y orden */}
+      <div className="flex flex-col lg:flex-row lg:items-center gap-3">
         <div className="flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 overflow-x-auto no-scrollbar">
           {([
             { id: 'todos', label: 'Todos' },
@@ -188,26 +201,42 @@ export function IncomesView({
           ))}
         </div>
 
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="search"
-            placeholder="Buscar ingreso..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="w-full min-h-[44px] pl-9 pr-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:border-teal-700 focus:outline-none"
-          />
+        <div className="flex flex-wrap items-center gap-2 flex-1">
+          <div className="relative flex-1 min-w-[150px]">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="search"
+              placeholder="Buscar ingreso..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full min-h-[44px] pl-9 pr-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:border-teal-700 focus:outline-none"
+            />
+          </div>
+
+          <select
+            aria-label="Ordenar ingresos"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value as SortOption)}
+            className="min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-sm text-slate-900 dark:text-white focus:border-teal-700 focus:outline-none shrink-0"
+          >
+            {(Object.keys(SORT_LABELS) as SortOption[]).map((opt) => (
+              <option key={opt} value={opt}>
+                {SORT_LABELS[opt]}
+              </option>
+            ))}
+          </select>
         </div>
       </div>
 
-      {/* List */}
+      {/* Lista */}
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-4">
           <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
             {filtered.length} {filtered.length === 1 ? 'ingreso' : 'ingresos'}
           </span>
           <span className="font-mono text-sm font-semibold tabular-nums text-teal-700 dark:text-teal-400">
-            +{formatMoney(filtered.reduce((s, i) => s + i.amount, 0), currency)}
+            {masked ? '' : '+'}
+            {formatMoney(filtered.reduce((s, i) => s + i.amount, 0), currency, masked)}
           </span>
         </div>
 
@@ -255,7 +284,8 @@ export function IncomesView({
 
                   <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
                     <span className="font-mono text-sm sm:text-base font-semibold tabular-nums text-teal-700 dark:text-teal-400 whitespace-nowrap">
-                      +{formatMoney(income.amount, currency)}
+                      {masked ? '' : '+'}
+                      {formatMoney(income.amount, currency, masked)}
                     </span>
 
                     {confirmDeleteId === income.id ? (
@@ -266,7 +296,7 @@ export function IncomesView({
                             await onDelete(income.id);
                             setConfirmDeleteId(null);
                           }}
-                          className="min-h-[36px] px-3 rounded-lg bg-rose-700 text-white text-xs font-medium hover:bg-rose-800 transition-colors"
+                          className="min-h-[36px] px-3 rounded-lg bg-rose-700 text-white text-xs font-medium hover:bg-rose-800"
                         >
                           Eliminar
                         </button>

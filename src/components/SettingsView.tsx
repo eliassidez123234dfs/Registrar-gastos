@@ -1,16 +1,29 @@
-import { FormEvent, useEffect, useState } from 'react';
-import { Download, LogOut, Moon, Sun } from 'lucide-react';
+import { ChangeEvent, FormEvent, useEffect, useRef, useState } from 'react';
+import { Download, Eye, EyeOff, LogOut, Moon, Plus, Trash2, Upload, Sun } from 'lucide-react';
 import {
+  BackupPayload,
   CURRENCY_OPTIONS,
   CurrencyCode,
+  DEFAULT_CATEGORY_KEYS,
   Expense,
   FIELD_LIMITS,
   Gift,
+  GiftReminder,
   Income,
+  Loan,
+  RecurringExpense,
   UserSettings,
   UserSettingsInput,
 } from '../types/finance';
-import { buildCSV, formatMonthLabel, triggerCSVDownload, validateSettingsInput } from '../utils/finance';
+import {
+  buildBackupJSON,
+  buildCSV,
+  formatMonthLabel,
+  getCategoryLabel,
+  triggerFileDownload,
+  validateSettingsInput,
+} from '../utils/finance';
+import { PWAInstallButton } from './PWAInstallButton';
 
 interface SettingsViewProps {
   userEmail: string | null;
@@ -19,13 +32,24 @@ interface SettingsViewProps {
   expenses: Expense[];
   incomes: Income[];
   gifts: Gift[];
+  recurringExpenses: RecurringExpense[];
+  giftReminders: GiftReminder[];
+  loans: Loan[];
   darkMode: boolean;
+  masked: boolean;
   onToggleTheme: () => void;
+  onToggleMask: () => void;
   onSaveSettings: (input: UserSettingsInput) => Promise<void>;
+  onImportBackup: (payload: BackupPayload) => Promise<void>;
+  onDeleteAllData: () => Promise<void>;
   onSignOut: () => Promise<void>;
   onNotify: (message: string) => void;
 }
 
+/**
+ * Vista de configuración personal: divisa, metas, categorías personalizadas,
+ * privacidad, tema, instalación PWA, respaldo CSV/JSON, importación y borrado total.
+ */
 export function SettingsView({
   userEmail,
   monthPrefix,
@@ -33,9 +57,16 @@ export function SettingsView({
   expenses,
   incomes,
   gifts,
+  recurringExpenses,
+  giftReminders,
+  loans,
   darkMode,
+  masked,
   onToggleTheme,
+  onToggleMask,
   onSaveSettings,
+  onImportBackup,
+  onDeleteAllData,
   onSignOut,
   onNotify,
 }: SettingsViewProps) {
@@ -47,14 +78,23 @@ export function SettingsView({
   const [fortnightlyTarget, setFortnightlyTarget] = useState(
     settings.fortnightlyTarget > 0 ? String(settings.fortnightlyTarget) : ''
   );
+  const [customCategories, setCustomCategories] = useState<string[]>(
+    settings.customCategories || []
+  );
+  const [newCategory, setNewCategory] = useState('');
   const [saving, setSaving] = useState(false);
+  const [importing, setImporting] = useState(false);
+  const [deletingAll, setDeletingAll] = useState(false);
+  const [confirmWipe, setConfirmWipe] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     setDisplayName(settings.displayName);
     setCurrency(settings.currency);
     setWeeklyBudget(settings.weeklyBudget > 0 ? String(settings.weeklyBudget) : '');
     setFortnightlyTarget(settings.fortnightlyTarget > 0 ? String(settings.fortnightlyTarget) : '');
+    setCustomCategories(settings.customCategories || []);
   }, [settings]);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -66,6 +106,7 @@ export function SettingsView({
       weeklyBudget: weeklyBudget.trim() === '' ? 0 : Number(weeklyBudget.replace(',', '.')),
       fortnightlyTarget:
         fortnightlyTarget.trim() === '' ? 0 : Number(fortnightlyTarget.replace(',', '.')),
+      customCategories,
     };
     const err = validateSettingsInput(input);
     if (err) {
@@ -82,21 +123,84 @@ export function SettingsView({
     }
   };
 
-  const handleExportMonth = () => {
+  const handleAddCategory = () => {
+    const clean = newCategory.trim();
+    if (!clean) return;
+    if (clean.length > FIELD_LIMITS.categoryMax) {
+      setError(`La categoría debe tener máximo ${FIELD_LIMITS.categoryMax} caracteres.`);
+      return;
+    }
+    if (customCategories.length >= FIELD_LIMITS.customCategoriesMax) {
+      setError(`Puedes tener hasta ${FIELD_LIMITS.customCategoriesMax} categorías personalizadas.`);
+      return;
+    }
+    const lower = clean.toLowerCase();
+    const exists =
+      DEFAULT_CATEGORY_KEYS.some((k) => k === lower) ||
+      customCategories.some((c) => c.toLowerCase() === lower);
+    if (exists) {
+      setError('Esa categoría ya existe.');
+      return;
+    }
+    setError(null);
+    setCustomCategories((prev) => [...prev, clean]);
+    setNewCategory('');
+  };
+
+  const handleExportMonthCSV = () => {
     const csv = buildCSV(
       expenses.filter((e) => e.date.startsWith(monthPrefix)),
       incomes.filter((i) => i.date.startsWith(monthPrefix)),
       gifts.filter((g) => g.date.startsWith(monthPrefix)),
       settings.currency
     );
-    triggerCSVDownload(`claro-${monthPrefix}.csv`, csv);
+    triggerFileDownload(`claro-${monthPrefix}.csv`, csv, 'text/csv;charset=utf-8;');
     onNotify('Archivo CSV del mes descargado.');
   };
 
-  const handleExportAll = () => {
-    const csv = buildCSV(expenses, incomes, gifts, settings.currency);
-    triggerCSVDownload('claro-historial-completo.csv', csv);
-    onNotify('Historial completo exportado en CSV.');
+  const handleExportJSON = () => {
+    const json = buildBackupJSON(
+      settings,
+      expenses,
+      incomes,
+      gifts,
+      recurringExpenses,
+      giftReminders,
+      loans
+    );
+    triggerFileDownload('claro-respaldo.json', json, 'application/json;charset=utf-8;');
+    onNotify('Respaldo JSON descargado.');
+  };
+
+  const handleImportFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setError(null);
+    setImporting(true);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as BackupPayload;
+      if (!parsed || typeof parsed !== 'object' || typeof parsed.version !== 'number') {
+        setError('El archivo no tiene un formato de respaldo válido de Claro.');
+        return;
+      }
+      await onImportBackup(parsed);
+    } catch {
+      setError('No se pudo leer el archivo JSON. Verifica que sea un respaldo válido.');
+    } finally {
+      setImporting(false);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+    }
+  };
+
+  const handleConfirmWipe = async () => {
+    setDeletingAll(true);
+    try {
+      await onDeleteAllData();
+      setConfirmWipe(false);
+    } finally {
+      setDeletingAll(false);
+    }
   };
 
   return (
@@ -106,13 +210,14 @@ export function SettingsView({
           Ajustes
         </h1>
         <p className="mt-0.5 text-sm text-slate-600 dark:text-slate-400">
-          Preferencias de moneda, metas de gasto y exportación de tus registros.
+          Moneda, metas, categorías personalizadas, instalación y respaldo de datos.
         </p>
       </div>
 
+      {/* Perfil y metas */}
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6">
         <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
-          Perfil y metas
+          Perfil, metas y categorías
         </h2>
 
         <form onSubmit={handleSubmit} className="mt-5 space-y-4">
@@ -128,7 +233,7 @@ export function SettingsView({
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 required
-                className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 text-sm text-slate-900 dark:text-white focus:border-teal-700 focus:outline-none"
+                className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 text-sm text-slate-900 dark:text-white"
               />
             </div>
 
@@ -140,7 +245,7 @@ export function SettingsView({
                 id="set-currency"
                 value={currency}
                 onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
-                className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm text-slate-900 dark:text-white focus:border-teal-700 focus:outline-none"
+                className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm text-slate-900 dark:text-white"
               >
                 {CURRENCY_OPTIONS.map((opt) => (
                   <option key={opt.code} value={opt.code}>
@@ -162,11 +267,10 @@ export function SettingsView({
                 inputMode="decimal"
                 step="0.01"
                 min="0"
-                max={FIELD_LIMITS.amountMax}
                 placeholder="Opcional"
                 value={weeklyBudget}
                 onChange={(e) => setWeeklyBudget(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 text-sm font-mono tabular-nums text-slate-900 dark:text-white focus:border-teal-700 focus:outline-none"
+                className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 text-sm font-mono tabular-nums text-slate-900 dark:text-white"
               />
             </div>
 
@@ -180,13 +284,65 @@ export function SettingsView({
                 inputMode="decimal"
                 step="0.01"
                 min="0"
-                max={FIELD_LIMITS.amountMax}
                 placeholder="Opcional"
                 value={fortnightlyTarget}
                 onChange={(e) => setFortnightlyTarget(e.target.value)}
-                className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 text-sm font-mono tabular-nums text-slate-900 dark:text-white focus:border-teal-700 focus:outline-none"
+                className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 text-sm font-mono tabular-nums text-slate-900 dark:text-white"
               />
             </div>
+          </div>
+
+          {/* Categorías personalizadas (RF-07) */}
+          <div className="pt-2 space-y-2">
+            <span className="block text-sm font-medium text-slate-700 dark:text-slate-300">
+              Categorías personalizadas ({customCategories.length}/{FIELD_LIMITS.customCategoriesMax})
+            </span>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                maxLength={FIELD_LIMITS.categoryMax}
+                placeholder="Ej. Mascotas, Gimnasio, Educación"
+                value={newCategory}
+                onChange={(e) => setNewCategory(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddCategory();
+                  }
+                }}
+                className="flex-1 min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3.5 text-sm text-slate-900 dark:text-white"
+              />
+              <button
+                type="button"
+                onClick={handleAddCategory}
+                className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-xl border border-slate-200 dark:border-slate-700 text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 shrink-0"
+              >
+                <Plus className="w-4 h-4" />
+                Añadir
+              </button>
+            </div>
+
+            {customCategories.length > 0 && (
+              <ul className="divide-y divide-slate-100 dark:divide-slate-800 rounded-xl border border-slate-100 dark:border-slate-800 px-3">
+                {customCategories.map((cat) => (
+                  <li key={cat} className="py-2 flex items-center justify-between gap-2 text-sm">
+                    <span className="text-slate-700 dark:text-slate-300">
+                      {getCategoryLabel(cat)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setCustomCategories((prev) => prev.filter((item) => item !== cat))
+                      }
+                      aria-label={`Quitar categoría ${cat}`}
+                      className="text-xs font-medium text-rose-700 dark:text-rose-400 hover:underline px-2 py-1"
+                    >
+                      Quitar
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           {error && (
@@ -207,9 +363,10 @@ export function SettingsView({
         </form>
       </section>
 
+      {/* Apariencia, privacidad y PWA */}
       <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-4">
         <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
-          Apariencia y datos
+          Apariencia, privacidad e instalación
         </h2>
 
         <div className="flex items-center justify-between gap-4 py-2 border-b border-slate-100 dark:border-slate-800">
@@ -222,38 +379,136 @@ export function SettingsView({
           <button
             type="button"
             onClick={onToggleTheme}
-            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[44px] whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[44px] whitespace-nowrap shrink-0"
           >
             {darkMode ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             {darkMode ? 'Cambiar a claro' : 'Cambiar a oscuro'}
           </button>
         </div>
 
+        <div className="flex items-center justify-between gap-4 py-2 border-b border-slate-100 dark:border-slate-800">
+          <div>
+            <p className="text-sm font-medium text-slate-900 dark:text-slate-100">Ocultar montos</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Útil para abrir Claro en público sin exponer tus cifras.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onToggleMask}
+            className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[44px] whitespace-nowrap shrink-0"
+          >
+            {masked ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+            {masked ? 'Mostrar' : 'Ocultar'}
+          </button>
+        </div>
+
+        <div className="flex items-center justify-between gap-4 pt-1">
+          <div>
+            <p className="text-sm font-medium text-slate-900 dark:text-slate-100">App en el celular</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Instálala en tu pantalla de inicio para abrirla como app nativa.
+            </p>
+          </div>
+          <PWAInstallButton />
+        </div>
+      </section>
+
+      {/* Respaldo e importación */}
+      <section className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-4">
+        <h2 className="font-display text-base font-semibold text-slate-900 dark:text-white">
+          Respaldo y cuenta
+        </h2>
+
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-2 border-b border-slate-100 dark:border-slate-800">
           <div>
-            <p className="text-sm font-medium text-slate-900 dark:text-slate-100">Exportar registros (CSV)</p>
+            <p className="text-sm font-medium text-slate-900 dark:text-slate-100">Exportar datos</p>
             <p className="text-xs text-slate-500 dark:text-slate-400">
-              Compatible con Excel y Google Sheets.
+              CSV para Excel/Sheets o JSON para respaldo completo.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={handleExportMonth}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[44px] whitespace-nowrap shrink-0"
+              onClick={handleExportMonthCSV}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[44px] whitespace-nowrap"
             >
               <Download className="w-4 h-4" />
-              {formatMonthLabel(monthPrefix)}
+              CSV {formatMonthLabel(monthPrefix)}
             </button>
             <button
               type="button"
-              onClick={handleExportAll}
-              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors min-h-[44px] whitespace-nowrap shrink-0"
+              onClick={handleExportJSON}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[44px] whitespace-nowrap"
             >
               <Download className="w-4 h-4" />
-              Todo
+              Respaldo JSON
             </button>
           </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-2 border-b border-slate-100 dark:border-slate-800">
+          <div>
+            <p className="text-sm font-medium text-slate-900 dark:text-slate-100">Restaurar desde JSON</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Importa un respaldo previo exportado desde Claro.
+            </p>
+          </div>
+          <div>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept=".json,application/json"
+              onChange={handleImportFile}
+              className="hidden"
+            />
+            <button
+              type="button"
+              disabled={importing}
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-2 rounded-xl border border-slate-200 dark:border-slate-700 px-3.5 py-2 text-sm font-medium text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 min-h-[44px] whitespace-nowrap disabled:opacity-60"
+            >
+              <Upload className="w-4 h-4" />
+              {importing ? 'Importando...' : 'Importar JSON'}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 py-2 border-b border-slate-100 dark:border-slate-800">
+          <div>
+            <p className="text-sm font-medium text-slate-900 dark:text-slate-100">Reiniciar mis datos</p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Elimina todos tus gastos, ingresos, regalos, fijos, recordatorios y préstamos.
+            </p>
+          </div>
+          {confirmWipe ? (
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={deletingAll}
+                onClick={handleConfirmWipe}
+                className="min-h-[40px] px-3.5 rounded-xl bg-rose-700 hover:bg-rose-800 text-xs font-semibold text-white disabled:opacity-60 whitespace-nowrap"
+              >
+                {deletingAll ? 'Borrando...' : 'Sí, borrar todo'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmWipe(false)}
+                className="min-h-[40px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-medium text-slate-700 dark:text-slate-300"
+              >
+                Cancelar
+              </button>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setConfirmWipe(true)}
+              className="inline-flex items-center gap-2 rounded-xl border border-rose-200 dark:border-rose-900/60 px-3.5 py-2 text-sm font-medium text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 min-h-[44px] whitespace-nowrap"
+            >
+              <Trash2 className="w-4 h-4" />
+              Borrar datos
+            </button>
+          )}
         </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-2">
@@ -266,7 +521,7 @@ export function SettingsView({
           <button
             type="button"
             onClick={onSignOut}
-            className="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-200 dark:border-rose-900/60 px-4 py-2 text-sm font-medium text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-colors min-h-[44px] whitespace-nowrap shrink-0"
+            className="inline-flex items-center justify-center gap-2 rounded-xl border border-rose-200 dark:border-rose-900/60 px-4 py-2 text-sm font-medium text-rose-700 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 min-h-[44px] whitespace-nowrap shrink-0"
           >
             <LogOut className="w-4 h-4" />
             Cerrar sesión

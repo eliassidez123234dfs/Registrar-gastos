@@ -35,6 +35,10 @@ service cloud.firestore {
       return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
     }
 
+    function isValidOptionalMonthString(m) {
+      return m is string && m.size() <= 7 && m.matches('^(|\\d{4}-\\d{2})$');
+    }
+
     function isValidAmount(n) {
       return n is number && n > 0 && n <= 99999999;
     }
@@ -43,15 +47,21 @@ service cloud.firestore {
       return n is number && n >= 0 && n <= 99999999;
     }
 
+    function isValidCategoryList(list) {
+      return list is list && list.size() <= 12
+        && (list.size() == 0 || (list[0] is string && list[0].size() >= 1 && list[0].size() <= 30));
+    }
+
     // ---------- Entity Validation Blueprints ----------
     function isValidUserSettings(data, userId) {
       return data.keys().hasAll(['userId', 'displayName', 'currency', 'weeklyBudget', 'fortnightlyTarget', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['userId', 'displayName', 'currency', 'weeklyBudget', 'fortnightlyTarget', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'displayName', 'currency', 'weeklyBudget', 'fortnightlyTarget', 'customCategories', 'createdAt', 'updatedAt'])
         && data.userId is string && data.userId == userId && data.userId == request.auth.uid
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
         && data.currency in ['MXN', 'USD', 'COP', 'EUR', 'ARS', 'CLP']
         && isValidNonNegative(data.weeklyBudget)
         && isValidNonNegative(data.fortnightlyTarget)
+        && (!('customCategories' in data) || isValidCategoryList(data.customCategories))
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -62,7 +72,7 @@ service cloud.firestore {
         && data.userId is string && data.userId == userId && data.userId == request.auth.uid
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
         && isValidAmount(data.amount)
-        && data.category in ['comida', 'transporte', 'servicios', 'hogar', 'salud', 'ocio', 'otros']
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 30
         && data.paymentMethod in ['efectivo', 'debito', 'credito', 'transferencia']
         && isValidDateString(data.date)
         && data.isWeekday is bool
@@ -102,6 +112,49 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidRecurringExpense(data, userId) {
+      return data.keys().hasAll(['userId', 'title', 'amount', 'category', 'paymentMethod', 'dueDay', 'lastPaidMonth', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'title', 'amount', 'category', 'paymentMethod', 'dueDay', 'lastPaidMonth', 'notes', 'createdAt', 'updatedAt'])
+        && data.userId is string && data.userId == userId && data.userId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && isValidAmount(data.amount)
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 30
+        && data.paymentMethod in ['efectivo', 'debito', 'credito', 'transferencia']
+        && data.dueDay is int && data.dueDay >= 1 && data.dueDay <= 31
+        && isValidOptionalMonthString(data.lastPaidMonth)
+        && data.notes is string && data.notes.size() <= 280
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGiftReminder(data, userId) {
+      return data.keys().hasAll(['userId', 'person', 'occasion', 'eventDate', 'idea', 'plannedBudget', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'person', 'occasion', 'eventDate', 'idea', 'plannedBudget', 'notes', 'createdAt', 'updatedAt'])
+        && data.userId is string && data.userId == userId && data.userId == request.auth.uid
+        && data.person is string && data.person.size() >= 1 && data.person.size() <= 80
+        && data.occasion is string && data.occasion.size() >= 1 && data.occasion.size() <= 60
+        && isValidDateString(data.eventDate)
+        && data.idea is string && data.idea.size() >= 1 && data.idea.size() <= 100
+        && isValidNonNegative(data.plannedBudget)
+        && data.notes is string && data.notes.size() <= 280
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLoan(data, userId) {
+      return data.keys().hasAll(['userId', 'direction', 'person', 'amount', 'date', 'status', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'direction', 'person', 'amount', 'date', 'status', 'notes', 'createdAt', 'updatedAt'])
+        && data.userId is string && data.userId == userId && data.userId == request.auth.uid
+        && data.direction in ['me_deben', 'debo']
+        && data.person is string && data.person.size() >= 1 && data.person.size() <= 80
+        && isValidAmount(data.amount)
+        && isValidDateString(data.date)
+        && data.status in ['pendiente', 'pagado']
+        && data.notes is string && data.notes.size() <= 280
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     // ---------- User Settings ----------
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwner(userId);
@@ -119,7 +172,7 @@ service cloud.firestore {
         && incoming().userId == existing().userId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'currency', 'weeklyBudget', 'fortnightlyTarget', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'currency', 'weeklyBudget', 'fortnightlyTarget', 'customCategories', 'updatedAt']);
 
       allow delete: if false;
 
@@ -187,6 +240,72 @@ service cloud.firestore {
           && incoming().diff(existing()).affectedKeys().hasOnly(['direction', 'person', 'occasion', 'kind', 'title', 'estimatedValue', 'includeInCashflow', 'date', 'notes', 'updatedAt']);
 
         allow delete: if isValidId(userId) && isValidId(giftId) && isOwner(userId) && existing().userId == request.auth.uid;
+      }
+
+      // ---------- Recurring Expenses Subcollection ----------
+      match /recurringExpenses/{recurringId} {
+        allow get: if isValidId(userId) && isValidId(recurringId) && isOwner(userId) && existing().userId == request.auth.uid;
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isValidId(userId) && isValidId(recurringId)
+          && isOwner(userId)
+          && isValidRecurringExpense(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) && isValidId(recurringId)
+          && isOwner(userId)
+          && isValidRecurringExpense(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'amount', 'category', 'paymentMethod', 'dueDay', 'lastPaidMonth', 'notes', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(recurringId) && isOwner(userId) && existing().userId == request.auth.uid;
+      }
+
+      // ---------- Gift Reminders Subcollection ----------
+      match /giftReminders/{reminderId} {
+        allow get: if isValidId(userId) && isValidId(reminderId) && isOwner(userId) && existing().userId == request.auth.uid;
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isValidId(userId) && isValidId(reminderId)
+          && isOwner(userId)
+          && isValidGiftReminder(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) && isValidId(reminderId)
+          && isOwner(userId)
+          && isValidGiftReminder(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['person', 'occasion', 'eventDate', 'idea', 'plannedBudget', 'notes', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(reminderId) && isOwner(userId) && existing().userId == request.auth.uid;
+      }
+
+      // ---------- Loans Subcollection ----------
+      match /loans/{loanId} {
+        allow get: if isValidId(userId) && isValidId(loanId) && isOwner(userId) && existing().userId == request.auth.uid;
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isValidId(userId) && isValidId(loanId)
+          && isOwner(userId)
+          && isValidLoan(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) && isValidId(loanId)
+          && isOwner(userId)
+          && isValidLoan(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['direction', 'person', 'amount', 'date', 'status', 'notes', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(loanId) && isOwner(userId) && existing().userId == request.auth.uid;
       }
     }
   }

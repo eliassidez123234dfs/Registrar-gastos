@@ -2,7 +2,7 @@
   "entities": {
     "UserSettings": {
       "title": "UserSettings",
-      "description": "Preferencias personales de moneda y metas de presupuesto del usuario.",
+      "description": "Preferencias personales de moneda, metas de presupuesto y categorías personalizadas del usuario.",
       "type": "object",
       "properties": {
         "userId": {
@@ -30,6 +30,10 @@
         "fortnightlyTarget": {
           "type": "number",
           "description": "Meta de gasto máximo por quincena."
+        },
+        "customCategories": {
+          "type": "array",
+          "description": "Hasta 12 categorías personalizadas creadas por el usuario."
         },
         "createdAt": {
           "type": "string",
@@ -65,7 +69,8 @@
         },
         "category": {
           "type": "string",
-          "enum": ["comida", "transporte", "servicios", "hogar", "salud", "ocio", "otros"]
+          "minLength": 1,
+          "maxLength": 30
         },
         "paymentMethod": {
           "type": "string",
@@ -204,12 +209,162 @@
         }
       },
       "required": ["userId", "direction", "person", "occasion", "kind", "title", "estimatedValue", "includeInCashflow", "date", "notes", "createdAt", "updatedAt"]
+    },
+    "RecurringExpense": {
+      "title": "RecurringExpense",
+      "description": "Gasto fijo o suscripción recurrente mensual con día de vencimiento.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "amount": {
+          "type": "number"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 30
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["efectivo", "debito", "credito", "transferencia"]
+        },
+        "dueDay": {
+          "type": "integer",
+          "description": "Día del mes de vencimiento (1 a 31)."
+        },
+        "lastPaidMonth": {
+          "type": "string",
+          "maxLength": 7,
+          "pattern": "^(|\\d{4}-\\d{2})$"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "title", "amount", "category", "paymentMethod", "dueDay", "lastPaidMonth", "notes", "createdAt", "updatedAt"]
+    },
+    "GiftReminder": {
+      "title": "GiftReminder",
+      "description": "Recordatorio o wishlist de próximo regalo con persona, fecha y presupuesto estimado.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "person": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "occasion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "eventDate": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "idea": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "plannedBudget": {
+          "type": "number"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "person", "occasion", "eventDate", "idea", "plannedBudget", "notes", "createdAt", "updatedAt"]
+    },
+    "Loan": {
+      "title": "Loan",
+      "description": "Registro de préstamos rápidos (dinero que me deben o que debo).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["me_deben", "debo"]
+        },
+        "person": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "amount": {
+          "type": "number"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pendiente", "pagado"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "direction", "person", "amount", "date", "status", "notes", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserSettings" },
-      "description": "Preferencias y metas de presupuesto privadas por usuario."
+      "description": "Preferencias, metas de presupuesto y categorías personalizadas privadas por usuario."
     },
     "/users/{userId}/expenses/{expenseId}": {
       "schema": { "$ref": "#/entities/Expense" },
@@ -222,6 +377,18 @@
     "/users/{userId}/gifts/{giftId}": {
       "schema": { "$ref": "#/entities/Gift" },
       "description": "Regalos recibidos y dados privados del usuario."
+    },
+    "/users/{userId}/recurringExpenses/{recurringId}": {
+      "schema": { "$ref": "#/entities/RecurringExpense" },
+      "description": "Gastos fijos y suscripciones recurrentes del usuario."
+    },
+    "/users/{userId}/giftReminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/GiftReminder" },
+      "description": "Recordatorios y wishlist de regalos próximos del usuario."
+    },
+    "/users/{userId}/loans/{loanId}": {
+      "schema": { "$ref": "#/entities/Loan" },
+      "description": "Préstamos rápidos (me deben / debo) del usuario."
     }
   }
 }

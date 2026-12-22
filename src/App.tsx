@@ -2,54 +2,91 @@ import { useCallback, useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import {
   CalendarDays,
+  Eye,
+  EyeOff,
   Gift as GiftIcon,
+  HandCoins,
   LayoutDashboard,
   Moon,
   Plus,
   Settings,
   Sun,
   Wallet,
+  WifiOff,
 } from 'lucide-react';
 import { auth, testConnection } from './firebase';
 import {
   ActiveTab,
+  BackupPayload,
   Expense,
   ExpenseInput,
   Gift,
   GiftInput,
+  GiftReminder,
+  GiftReminderInput,
   Income,
   IncomeInput,
+  Loan,
+  LoanInput,
   QuickAddMode,
+  RecurringExpense,
+  RecurringExpenseInput,
   UserSettings,
   UserSettingsInput,
 } from './types/finance';
 import {
   createExpense,
   createGift,
+  createGiftReminder,
   createIncome,
+  createLoan,
+  createRecurringExpense,
+  DEFAULT_PAGE_SIZE,
+  deleteAllUserData,
   deleteExpense,
   deleteGift,
+  deleteGiftReminder,
   deleteIncome,
+  deleteLoan,
+  deleteRecurringExpense,
   fetchOrCreateUserSettings,
+  importBackupData,
   listExpenses,
+  listGiftReminders,
   listGifts,
   listIncomes,
+  listLoans,
+  listRecurringExpenses,
   saveUserSettings,
   updateExpense,
   updateGift,
   updateIncome,
+  updateLoan,
+  updateRecurringExpense,
 } from './services/firestoreService';
-import { getCurrentMonthPrefix, shiftMonthPrefix } from './utils/finance';
+import { getCurrentMonthPrefix, getTodayISO, shiftMonthPrefix } from './utils/finance';
+import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { AuthGate } from './components/AuthGate';
 import { OverviewView } from './components/OverviewView';
 import { ExpensesView } from './components/ExpensesView';
 import { IncomesView } from './components/IncomesView';
 import { GiftsView } from './components/GiftsView';
+import { LoansView } from './components/LoansView';
 import { SettingsView } from './components/SettingsView';
 import { EditingRecord, QuickAddSheet } from './components/QuickAddSheet';
+import { PWAInstallButton } from './components/PWAInstallButton';
 
-const NAV_ITEMS: { id: ActiveTab; label: string; icon: typeof LayoutDashboard }[] = [
+const DESKTOP_NAV: { id: ActiveTab; label: string; icon: typeof LayoutDashboard }[] = [
+  { id: 'resumen', label: 'Resumen', icon: LayoutDashboard },
+  { id: 'gastos', label: 'Gastos', icon: CalendarDays },
+  { id: 'ingresos', label: 'Ingresos', icon: Wallet },
+  { id: 'regalos', label: 'Regalos', icon: GiftIcon },
+  { id: 'prestamos', label: 'Préstamos', icon: HandCoins },
+  { id: 'ajustes', label: 'Ajustes', icon: Settings },
+];
+
+const MOBILE_NAV: { id: ActiveTab; label: string; icon: typeof LayoutDashboard }[] = [
   { id: 'resumen', label: 'Resumen', icon: LayoutDashboard },
   { id: 'gastos', label: 'Gastos', icon: CalendarDays },
   { id: 'ingresos', label: 'Ingresos', icon: Wallet },
@@ -58,11 +95,27 @@ const NAV_ITEMS: { id: ActiveTab; label: string; icon: typeof LayoutDashboard }[
 ];
 
 const THEME_STORAGE_KEY = 'claro-theme';
+const PRIVACY_STORAGE_KEY = 'claro-mask-amounts';
 
+/**
+ * Componente raíz de trabajo de Claro: coordina autenticación,
+ * carga paginada desde Firestore, conectividad offline, privacidad rápida,
+ * navegación móvil/escritorio y hoja de registro rápido.
+ */
 function ClaroWorkspace() {
+  const isOnline = useOnlineStatus();
+
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     try {
       return localStorage.getItem(THEME_STORAGE_KEY) === 'dark';
+    } catch {
+      return false;
+    }
+  });
+
+  const [masked, setMasked] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(PRIVACY_STORAGE_KEY) === 'true';
     } catch {
       return false;
     }
@@ -73,6 +126,7 @@ function ClaroWorkspace() {
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('resumen');
   const [monthPrefix, setMonthPrefix] = useState<string>(() => getCurrentMonthPrefix());
+  const [expenseLimit, setExpenseLimit] = useState<number>(DEFAULT_PAGE_SIZE);
 
   const [loadingData, setLoadingData] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -81,27 +135,34 @@ function ClaroWorkspace() {
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [incomes, setIncomes] = useState<Income[]>([]);
   const [gifts, setGifts] = useState<Gift[]>([]);
+  const [recurringExpenses, setRecurringExpenses] = useState<RecurringExpense[]>([]);
+  const [giftReminders, setGiftReminders] = useState<GiftReminder[]>([]);
+  const [loans, setLoans] = useState<Loan[]>([]);
 
   const [sheetOpen, setSheetOpen] = useState(false);
   const [sheetMode, setSheetMode] = useState<QuickAddMode>('gasto');
   const [sheetDefaultDate, setSheetDefaultDate] = useState<string | undefined>(undefined);
   const [editing, setEditing] = useState<EditingRecord | null>(null);
-
   const [toast, setToast] = useState<string | null>(null);
 
   useEffect(() => {
     const root = document.documentElement;
-    if (darkMode) {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
+    if (darkMode) root.classList.add('dark');
+    else root.classList.remove('dark');
     try {
       localStorage.setItem(THEME_STORAGE_KEY, darkMode ? 'dark' : 'light');
     } catch {
-      // Ignore storage write errors in restricted browsing modes
+      // Ignorar si el almacenamiento local está restringido
     }
   }, [darkMode]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(PRIVACY_STORAGE_KEY, masked ? 'true' : 'false');
+    } catch {
+      // Ignorar si el almacenamiento local está restringido
+    }
+  }, [masked]);
 
   useEffect(() => {
     testConnection();
@@ -122,26 +183,35 @@ function ClaroWorkspace() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const loadAllData = useCallback(async (uid: string, displayName: string) => {
-    setLoadingData(true);
-    setLoadError(null);
-    try {
-      const userSettings = await fetchOrCreateUserSettings(uid, displayName);
-      const [expRows, incRows, giftRows] = await Promise.all([
-        listExpenses(uid),
-        listIncomes(uid),
-        listGifts(uid),
-      ]);
-      setSettings(userSettings);
-      setExpenses(expRows);
-      setIncomes(incRows);
-      setGifts(giftRows);
-    } catch {
-      setLoadError('No pudimos cargar tus datos. Revisa tu conexión e intenta nuevamente.');
-    } finally {
-      setLoadingData(false);
-    }
-  }, []);
+  const loadAllData = useCallback(
+    async (uid: string, displayName: string, currentExpenseLimit = DEFAULT_PAGE_SIZE) => {
+      setLoadingData(true);
+      setLoadError(null);
+      try {
+        const userSettings = await fetchOrCreateUserSettings(uid, displayName);
+        const [expRows, incRows, giftRows, recRows, remRows, loanRows] = await Promise.all([
+          listExpenses(uid, currentExpenseLimit),
+          listIncomes(uid),
+          listGifts(uid),
+          listRecurringExpenses(uid),
+          listGiftReminders(uid),
+          listLoans(uid),
+        ]);
+        setSettings(userSettings);
+        setExpenses(expRows);
+        setIncomes(incRows);
+        setGifts(giftRows);
+        setRecurringExpenses(recRows);
+        setGiftReminders(remRows);
+        setLoans(loanRows);
+      } catch {
+        setLoadError('No pudimos cargar tus datos. Revisa tu conexión e intenta nuevamente.');
+      } finally {
+        setLoadingData(false);
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     if (!authReady) return;
@@ -150,6 +220,9 @@ function ClaroWorkspace() {
       setExpenses([]);
       setIncomes([]);
       setGifts([]);
+      setRecurringExpenses([]);
+      setGiftReminders([]);
+      setLoans([]);
       setLoadError(null);
       return;
     }
@@ -163,6 +236,7 @@ function ClaroWorkspace() {
     setSheetOpen(true);
   };
 
+  // ---------- Gastos ----------
   const handleSaveExpense = async (input: ExpenseInput, editingId?: string) => {
     if (!user) return;
     if (editingId) {
@@ -172,8 +246,7 @@ function ClaroWorkspace() {
       await createExpense(user.uid, input);
       showToast('Gasto registrado.');
     }
-    const updated = await listExpenses(user.uid);
-    setExpenses(updated);
+    setExpenses(await listExpenses(user.uid, expenseLimit));
   };
 
   const handleDeleteExpense = async (expenseId: string) => {
@@ -183,6 +256,57 @@ function ClaroWorkspace() {
     showToast('Gasto eliminado.');
   };
 
+  const handleLoadMoreExpenses = async () => {
+    if (!user) return;
+    const nextLimit = expenseLimit + 200;
+    setExpenseLimit(nextLimit);
+    setExpenses(await listExpenses(user.uid, nextLimit));
+  };
+
+  // ---------- Gastos fijos (RF-11) ----------
+  const handleCreateRecurring = async (input: RecurringExpenseInput) => {
+    if (!user) return;
+    await createRecurringExpense(user.uid, input);
+    setRecurringExpenses(await listRecurringExpenses(user.uid));
+    showToast('Gasto fijo guardado.');
+  };
+
+  const handlePayRecurring = async (rec: RecurringExpense) => {
+    if (!user) return;
+    await createExpense(user.uid, {
+      title: rec.title,
+      amount: rec.amount,
+      category: rec.category,
+      paymentMethod: rec.paymentMethod,
+      date: getTodayISO(),
+      notes: rec.notes ? `${rec.notes} (pago fijo)` : 'Pago fijo mensual',
+    });
+    await updateRecurringExpense(user.uid, rec.id, {
+      title: rec.title,
+      amount: rec.amount,
+      category: rec.category,
+      paymentMethod: rec.paymentMethod,
+      dueDay: rec.dueDay,
+      lastPaidMonth: monthPrefix,
+      notes: rec.notes,
+    });
+    const [expRows, recRows] = await Promise.all([
+      listExpenses(user.uid, expenseLimit),
+      listRecurringExpenses(user.uid),
+    ]);
+    setExpenses(expRows);
+    setRecurringExpenses(recRows);
+    showToast(`${rec.title} marcado como pagado.`);
+  };
+
+  const handleDeleteRecurring = async (recurringId: string) => {
+    if (!user) return;
+    await deleteRecurringExpense(user.uid, recurringId);
+    setRecurringExpenses((prev) => prev.filter((r) => r.id !== recurringId));
+    showToast('Gasto fijo eliminado.');
+  };
+
+  // ---------- Ingresos ----------
   const handleSaveIncome = async (input: IncomeInput, editingId?: string) => {
     if (!user) return;
     if (editingId) {
@@ -192,8 +316,7 @@ function ClaroWorkspace() {
       await createIncome(user.uid, input);
       showToast('Ingreso registrado.');
     }
-    const updated = await listIncomes(user.uid);
-    setIncomes(updated);
+    setIncomes(await listIncomes(user.uid));
   };
 
   const handleDeleteIncome = async (incomeId: string) => {
@@ -203,6 +326,7 @@ function ClaroWorkspace() {
     showToast('Ingreso eliminado.');
   };
 
+  // ---------- Regalos y recordatorios ----------
   const handleSaveGift = async (input: GiftInput, editingId?: string) => {
     if (!user) return;
     if (editingId) {
@@ -212,8 +336,7 @@ function ClaroWorkspace() {
       await createGift(user.uid, input);
       showToast('Regalo registrado.');
     }
-    const updated = await listGifts(user.uid);
-    setGifts(updated);
+    setGifts(await listGifts(user.uid));
   };
 
   const handleDeleteGift = async (giftId: string) => {
@@ -223,12 +346,75 @@ function ClaroWorkspace() {
     showToast('Regalo eliminado.');
   };
 
+  const handleCreateReminder = async (input: GiftReminderInput) => {
+    if (!user) return;
+    await createGiftReminder(user.uid, input);
+    setGiftReminders(await listGiftReminders(user.uid));
+    showToast('Recordatorio guardado.');
+  };
+
+  const handleDeleteReminder = async (reminderId: string) => {
+    if (!user) return;
+    await deleteGiftReminder(user.uid, reminderId);
+    setGiftReminders((prev) => prev.filter((r) => r.id !== reminderId));
+    showToast('Recordatorio eliminado.');
+  };
+
+  const handleConvertReminderToGift = async (giftInput: GiftInput, reminderId: string) => {
+    if (!user) return;
+    await createGift(user.uid, giftInput);
+    await deleteGiftReminder(user.uid, reminderId);
+    const [gRows, rRows] = await Promise.all([
+      listGifts(user.uid),
+      listGiftReminders(user.uid),
+    ]);
+    setGifts(gRows);
+    setGiftReminders(rRows);
+    showToast('Regalo registrado desde recordatorio.');
+  };
+
+  // ---------- Préstamos ----------
+  const handleCreateLoan = async (input: LoanInput) => {
+    if (!user) return;
+    await createLoan(user.uid, input);
+    setLoans(await listLoans(user.uid));
+    showToast('Préstamo registrado.');
+  };
+
+  const handleUpdateLoan = async (loanId: string, input: LoanInput) => {
+    if (!user) return;
+    await updateLoan(user.uid, loanId, input);
+    setLoans(await listLoans(user.uid));
+    showToast(input.status === 'pagado' ? 'Marcado como pagado.' : 'Marcado como pendiente.');
+  };
+
+  const handleDeleteLoan = async (loanId: string) => {
+    if (!user) return;
+    await deleteLoan(user.uid, loanId);
+    setLoans((prev) => prev.filter((l) => l.id !== loanId));
+    showToast('Préstamo eliminado.');
+  };
+
+  // ---------- Preferencias, respaldo y borrado ----------
   const handleSaveSettings = async (input: UserSettingsInput) => {
     if (!user) return;
     await saveUserSettings(user.uid, input);
-    const refreshed = await fetchOrCreateUserSettings(user.uid, input.displayName);
-    setSettings(refreshed);
+    setSettings(await fetchOrCreateUserSettings(user.uid, input.displayName));
     showToast('Preferencias guardadas.');
+  };
+
+  const handleImportBackup = async (payload: BackupPayload) => {
+    if (!user) return;
+    const imported = await importBackupData(user.uid, payload);
+    await loadAllData(user.uid, user.displayName || 'Mi cuenta', expenseLimit);
+    showToast(`Se importaron ${imported} registros.`);
+  };
+
+  const handleDeleteAllData = async () => {
+    if (!user) return;
+    await deleteAllUserData(user.uid);
+    await loadAllData(user.uid, user.displayName || 'Mi cuenta', DEFAULT_PAGE_SIZE);
+    showToast('Todos los registros fueron eliminados.');
   };
 
   const handleSignOut = async () => {
@@ -258,12 +444,21 @@ function ClaroWorkspace() {
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
-      {/* Desktop Sidebar */}
+      {/* Barra lateral de escritorio */}
       <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 sticky top-0 h-screen">
         <div className="px-6 h-16 flex items-center justify-between border-b border-slate-100 dark:border-slate-800">
           <span className="font-display text-xl font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
             Claro
           </span>
+          <button
+            type="button"
+            onClick={() => setMasked((p) => !p)}
+            aria-label={masked ? 'Mostrar montos' : 'Ocultar montos'}
+            title={masked ? 'Mostrar montos' : 'Ocultar montos'}
+            className="w-9 h-9 rounded-lg flex items-center justify-center text-slate-500 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          >
+            {masked ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+          </button>
         </div>
 
         <div className="px-4 pt-5 pb-3">
@@ -278,7 +473,7 @@ function ClaroWorkspace() {
         </div>
 
         <nav className="flex-1 px-3 py-2 space-y-1" aria-label="Navegación principal">
-          {NAV_ITEMS.map((item) => {
+          {DESKTOP_NAV.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
             return (
@@ -300,6 +495,7 @@ function ClaroWorkspace() {
         </nav>
 
         <div className="p-4 border-t border-slate-100 dark:border-slate-800 space-y-3">
+          <PWAInstallButton compact />
           <button
             type="button"
             onClick={() => setDarkMode((prev) => !prev)}
@@ -319,24 +515,44 @@ function ClaroWorkspace() {
         </div>
       </aside>
 
-      {/* Main Column */}
+      {/* Columna principal */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Mobile Top Header (52px compact) */}
+        {/* Cabecera móvil compacta (52px) */}
         <header className="lg:hidden sticky top-0 z-30 h-[52px] px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md">
           <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-white whitespace-nowrap shrink-0">
             Claro
           </span>
-          <button
-            type="button"
-            onClick={() => openQuickAdd(activeModeForFAB)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 px-3 min-h-[38px] text-xs font-semibold text-white transition-colors whitespace-nowrap shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Registrar
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setMasked((p) => !p)}
+              aria-label={masked ? 'Mostrar montos' : 'Ocultar montos'}
+              className="w-10 h-10 rounded-lg flex items-center justify-center text-slate-600 dark:text-slate-300"
+            >
+              {masked ? <Eye className="w-4 h-4" /> : <EyeOff className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => openQuickAdd(activeModeForFAB)}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 px-3 min-h-[38px] text-xs font-semibold text-white whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              Registrar
+            </button>
+          </div>
         </header>
 
-        {/* Scrollable Content */}
+        {/* Aviso sin conexión (RNF-09) */}
+        {!isOnline && (
+          <div
+            role="status"
+            className="px-4 py-2 bg-amber-50 dark:bg-amber-950/60 border-b border-amber-200 dark:border-amber-900 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-center gap-2"
+          >
+            <WifiOff className="w-3.5 h-3.5 shrink-0" />
+            <span>Sin conexión: estás viendo los datos guardados en caché.</span>
+          </div>
+        )}
+
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6 lg:px-10 py-6 lg:py-8 pb-24 lg:pb-12">
           {loadingData ? (
             <div className="space-y-6 animate-pulse" aria-busy="true" aria-label="Cargando registros">
@@ -374,7 +590,10 @@ function ClaroWorkspace() {
                   expenses={expenses}
                   incomes={incomes}
                   gifts={gifts}
+                  giftReminders={giftReminders}
+                  loans={loans}
                   settings={settings}
+                  masked={masked}
                   onQuickAdd={(mode) => openQuickAdd(mode)}
                   onNavigate={setActiveTab}
                 />
@@ -384,7 +603,12 @@ function ClaroWorkspace() {
                 <ExpensesView
                   monthPrefix={monthPrefix}
                   expenses={expenses}
+                  recurringExpenses={recurringExpenses}
                   currency={resolvedCurrency}
+                  customCategories={settings.customCategories || []}
+                  masked={masked}
+                  canLoadMore={expenses.length >= expenseLimit}
+                  onLoadMore={handleLoadMoreExpenses}
                   onAdd={(defaultDate) => openQuickAdd('gasto', defaultDate)}
                   onEdit={(expense) => {
                     setEditing({ mode: 'gasto', expense });
@@ -392,6 +616,9 @@ function ClaroWorkspace() {
                     setSheetOpen(true);
                   }}
                   onDelete={handleDeleteExpense}
+                  onCreateRecurring={handleCreateRecurring}
+                  onPayRecurring={handlePayRecurring}
+                  onDeleteRecurring={handleDeleteRecurring}
                 />
               )}
 
@@ -400,6 +627,7 @@ function ClaroWorkspace() {
                   monthPrefix={monthPrefix}
                   incomes={incomes}
                   currency={resolvedCurrency}
+                  masked={masked}
                   onAdd={() => openQuickAdd('ingreso')}
                   onEdit={(income) => {
                     setEditing({ mode: 'ingreso', income });
@@ -415,7 +643,9 @@ function ClaroWorkspace() {
                 <GiftsView
                   monthPrefix={monthPrefix}
                   gifts={gifts}
+                  giftReminders={giftReminders}
                   currency={resolvedCurrency}
+                  masked={masked}
                   onAdd={() => openQuickAdd('regalo')}
                   onEdit={(gift) => {
                     setEditing({ mode: 'regalo', gift });
@@ -423,6 +653,20 @@ function ClaroWorkspace() {
                     setSheetOpen(true);
                   }}
                   onDelete={handleDeleteGift}
+                  onCreateReminder={handleCreateReminder}
+                  onDeleteReminder={handleDeleteReminder}
+                  onConvertReminderToGift={handleConvertReminderToGift}
+                />
+              )}
+
+              {activeTab === 'prestamos' && (
+                <LoansView
+                  loans={loans}
+                  currency={resolvedCurrency}
+                  masked={masked}
+                  onCreate={handleCreateLoan}
+                  onUpdate={handleUpdateLoan}
+                  onDelete={handleDeleteLoan}
                 />
               )}
 
@@ -434,9 +678,16 @@ function ClaroWorkspace() {
                   expenses={expenses}
                   incomes={incomes}
                   gifts={gifts}
+                  recurringExpenses={recurringExpenses}
+                  giftReminders={giftReminders}
+                  loans={loans}
                   darkMode={darkMode}
+                  masked={masked}
                   onToggleTheme={() => setDarkMode((prev) => !prev)}
+                  onToggleMask={() => setMasked((prev) => !prev)}
                   onSaveSettings={handleSaveSettings}
+                  onImportBackup={handleImportBackup}
+                  onDeleteAllData={handleDeleteAllData}
                   onSignOut={handleSignOut}
                   onNotify={showToast}
                 />
@@ -446,15 +697,16 @@ function ClaroWorkspace() {
         </main>
       </div>
 
-      {/* Mobile Fixed Bottom Tab Bar (60px height; top 52px + bottom 60px = 112px <= 15% cap) */}
+      {/* Barra de navegación inferior móvil (60px) */}
       <nav
         aria-label="Navegación inferior"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md pb-safe"
       >
         <div className="grid grid-cols-5 h-[60px] items-center">
-          {NAV_ITEMS.map((item) => {
+          {MOBILE_NAV.map((item) => {
             const Icon = item.icon;
-            const active = activeTab === item.id;
+            const active =
+              activeTab === item.id || (item.id === 'resumen' && activeTab === 'prestamos');
             return (
               <button
                 key={item.id}
@@ -476,12 +728,13 @@ function ClaroWorkspace() {
         </div>
       </nav>
 
-      {/* Quick Add / Edit Sheet */}
+      {/* Hoja rápida / modal de registro */}
       <QuickAddSheet
         open={sheetOpen}
         initialMode={sheetMode}
         editing={editing}
         currency={resolvedCurrency}
+        customCategories={settings?.customCategories || []}
         defaultDate={sheetDefaultDate}
         onClose={() => {
           setSheetOpen(false);
@@ -492,7 +745,7 @@ function ClaroWorkspace() {
         onSaveGift={handleSaveGift}
       />
 
-      {/* Toast Feedback */}
+      {/* Aviso temporal */}
       {toast && (
         <div
           role="status"

@@ -1,7 +1,6 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import {
-  CATEGORY_LABELS,
   CurrencyCode,
   Expense,
   ExpenseCategory,
@@ -21,6 +20,8 @@ import {
   QuickAddMode,
 } from '../types/finance';
 import {
+  getAllCategories,
+  getCategoryLabel,
   getFortnightSlotFromDate,
   getTodayISO,
   isWeekdayISO,
@@ -41,6 +42,7 @@ interface QuickAddSheetProps {
   initialMode: QuickAddMode;
   editing: EditingRecord | null;
   currency: CurrencyCode;
+  customCategories?: string[];
   defaultDate?: string;
   onClose: () => void;
   onSaveExpense: (input: ExpenseInput, editingId?: string) => Promise<void>;
@@ -48,7 +50,6 @@ interface QuickAddSheetProps {
   onSaveGift: (input: GiftInput, editingId?: string) => Promise<void>;
 }
 
-const CATEGORIES = Object.keys(CATEGORY_LABELS) as ExpenseCategory[];
 const PAYMENT_METHODS = Object.keys(PAYMENT_METHOD_LABELS) as PaymentMethod[];
 
 export function QuickAddSheet({
@@ -56,12 +57,14 @@ export function QuickAddSheet({
   initialMode,
   editing,
   currency,
+  customCategories = [],
   defaultDate,
   onClose,
   onSaveExpense,
   onSaveIncome,
   onSaveGift,
 }: QuickAddSheetProps) {
+  const categories = getAllCategories(customCategories);
   const [mode, setMode] = useState<QuickAddMode>(initialMode);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -404,9 +407,9 @@ export function QuickAddSheet({
                     onChange={(e) => setExpCategory(e.target.value as ExpenseCategory)}
                     className="w-full min-h-[44px] rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 text-sm text-slate-900 dark:text-white focus:border-teal-700 focus:outline-none"
                   >
-                    {CATEGORIES.map((cat) => (
+                    {categories.map((cat) => (
                       <option key={cat} value={cat}>
-                        {CATEGORY_LABELS[cat]}
+                        {getCategoryLabel(cat)}
                       </option>
                     ))}
                   </select>
