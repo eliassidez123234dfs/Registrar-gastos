@@ -22,7 +22,9 @@ export type UserSubcollection =
   | 'gifts'
   | 'recurringExpenses'
   | 'giftReminders'
-  | 'loans';
+  | 'loans'
+  | 'savingsAccounts'
+  | 'savingsMovements';
 
 /** Limpia espacios y recorta al límite máximo permitido por las reglas. */
 export function sanitizeText(value: string, maxLength: number): string {

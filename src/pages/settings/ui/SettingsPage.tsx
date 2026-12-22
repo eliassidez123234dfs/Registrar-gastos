@@ -13,6 +13,8 @@ import {
   Income,
   Loan,
   RecurringExpense,
+  SavingsAccount,
+  SavingsMovement,
   UserSettings,
   UserSettingsInput,
 } from '../../../entities/finance';
@@ -37,6 +39,8 @@ interface SettingsPageProps {
   recurringExpenses: RecurringExpense[];
   giftReminders: GiftReminder[];
   loans: Loan[];
+  savingsAccounts: SavingsAccount[];
+  savingsMovements: SavingsMovement[];
   darkMode: boolean;
   masked: boolean;
   onToggleTheme: () => void;
@@ -59,6 +63,8 @@ export function SettingsPage({
   recurringExpenses,
   giftReminders,
   loans,
+  savingsAccounts,
+  savingsMovements,
   darkMode,
   masked,
   onToggleTheme,
@@ -164,7 +170,9 @@ export function SettingsPage({
       gifts,
       recurringExpenses,
       giftReminders,
-      loans
+      loans,
+      savingsAccounts,
+      savingsMovements
     );
     triggerFileDownload('claro-respaldo.json', json, 'application/json;charset=utf-8;');
     onNotify('Respaldo JSON descargado.');

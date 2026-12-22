@@ -359,6 +359,117 @@
         }
       },
       "required": ["userId", "direction", "person", "amount", "date", "status", "notes", "createdAt", "updatedAt"]
+    },
+    "SavingsAccount": {
+      "title": "SavingsAccount",
+      "description": "Cuenta de ahorro en entidad financiera o ahorro físico (alcancía, sobre, efectivo).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["entidad", "fisico"]
+        },
+        "institution": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "balance": {
+          "type": "number"
+        },
+        "goalAmount": {
+          "type": "number"
+        },
+        "annualRate": {
+          "type": "number",
+          "description": "Tasa anual efectiva de referencia (0 a 100) para entidades de ahorro."
+        },
+        "applies4x1000": {
+          "type": "boolean",
+          "description": "Indica si los retiros desde esta entidad generan impuesto 4x1000 (0.4%)."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "name", "kind", "institution", "balance", "goalAmount", "annualRate", "applies4x1000", "notes", "createdAt", "updatedAt"]
+    },
+    "SavingsMovement": {
+      "title": "SavingsMovement",
+      "description": "Movimiento de ahorro: aporte, aumento/rendimiento de entidad o retiro (con posible impuesto 4x1000).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "accountName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "accountKind": {
+          "type": "string",
+          "enum": ["entidad", "fisico"]
+        },
+        "type": {
+          "type": "string",
+          "enum": ["deposito", "rendimiento", "retiro"]
+        },
+        "amount": {
+          "type": "number"
+        },
+        "taxAmount": {
+          "type": "number",
+          "description": "Monto descontado por concepto de 4x1000 en retiros gravados."
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "accountId", "accountName", "accountKind", "type", "amount", "taxAmount", "date", "notes", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -389,6 +500,14 @@
     "/users/{userId}/loans/{loanId}": {
       "schema": { "$ref": "#/entities/Loan" },
       "description": "Préstamos rápidos (me deben / debo) del usuario."
+    },
+    "/users/{userId}/savingsAccounts/{accountId}": {
+      "schema": { "$ref": "#/entities/SavingsAccount" },
+      "description": "Cuentas de ahorro en entidades financieras o ahorro físico del usuario."
+    },
+    "/users/{userId}/savingsMovements/{movementId}": {
+      "schema": { "$ref": "#/entities/SavingsMovement" },
+      "description": "Historial de aportes, rendimientos/aumentos y retiros (con 4x1000) de ahorro."
     }
   }
 }

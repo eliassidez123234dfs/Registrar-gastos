@@ -37,8 +37,21 @@ export type LoanDirection = 'me_deben' | 'debo';
 /** Estado de liquidación de un préstamo rápido. */
 export type LoanStatus = 'pendiente' | 'pagado';
 
+/** Tipo de ahorro: en entidad financiera o ahorro físico en efectivo. */
+export type SavingsKind = 'entidad' | 'fisico';
+
+/** Tipo de movimiento en una cuenta de ahorro. */
+export type SavingsMovementType = 'deposito' | 'rendimiento' | 'retiro';
+
 /** Vistas principales de navegación dentro de Claro. */
-export type ActiveTab = 'resumen' | 'gastos' | 'ingresos' | 'regalos' | 'prestamos' | 'ajustes';
+export type ActiveTab =
+  | 'resumen'
+  | 'gastos'
+  | 'ingresos'
+  | 'ahorros'
+  | 'regalos'
+  | 'prestamos'
+  | 'ajustes';
 
 /** Pestañas disponibles dentro del modal de registro rápido. */
 export type QuickAddMode = 'gasto' | 'ingreso' | 'regalo';
@@ -150,6 +163,38 @@ export interface Loan {
   updatedAt: RecordTimestamp;
 }
 
+/** Cuenta de ahorro en una entidad financiera o ahorro físico (alcancía, sobre, efectivo). */
+export interface SavingsAccount {
+  id: string;
+  userId: string;
+  name: string;
+  kind: SavingsKind;
+  institution: string;
+  balance: number;
+  goalAmount: number;
+  annualRate: number;
+  applies4x1000: boolean;
+  notes: string;
+  createdAt: RecordTimestamp;
+  updatedAt: RecordTimestamp;
+}
+
+/** Movimiento registrado sobre una cuenta de ahorro: aporte, rendimiento o retiro con posible 4x1000. */
+export interface SavingsMovement {
+  id: string;
+  userId: string;
+  accountId: string;
+  accountName: string;
+  accountKind: SavingsKind;
+  type: SavingsMovementType;
+  amount: number;
+  taxAmount: number;
+  date: string;
+  notes: string;
+  createdAt: RecordTimestamp;
+  updatedAt: RecordTimestamp;
+}
+
 export interface ExpenseInput {
   title: string;
   amount: number;
@@ -208,6 +253,28 @@ export interface LoanInput {
   notes: string;
 }
 
+export interface SavingsAccountInput {
+  name: string;
+  kind: SavingsKind;
+  institution: string;
+  balance: number;
+  goalAmount: number;
+  annualRate: number;
+  applies4x1000: boolean;
+  notes: string;
+}
+
+export interface SavingsMovementInput {
+  accountId: string;
+  accountName: string;
+  accountKind: SavingsKind;
+  type: SavingsMovementType;
+  amount: number;
+  taxAmount: number;
+  date: string;
+  notes: string;
+}
+
 export interface UserSettingsInput {
   displayName: string;
   currency: CurrencyCode;
@@ -233,6 +300,8 @@ export interface BackupPayload {
   recurringExpenses: RecurringExpenseInput[];
   giftReminders: GiftReminderInput[];
   loans: LoanInput[];
+  savingsAccounts?: SavingsAccountInput[];
+  savingsMovements?: SavingsMovementInput[];
 }
 
 /**
@@ -250,6 +319,10 @@ export const FIELD_LIMITS = {
   customCategoriesMax: 12,
   notesMax: 280,
   displayNameMax: 80,
+  savingsNameMax: 80,
+  institutionMax: 80,
+  annualRateMax: 100,
+  taxRate4x1000: 0.004,
   amountMax: 99999999,
   datePattern: /^\d{4}-\d{2}-\d{2}$/,
   monthPattern: /^(|\d{4}-\d{2})$/,

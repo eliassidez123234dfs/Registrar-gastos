@@ -13,8 +13,13 @@ import {
   LoanInput,
   RecurringExpense,
   RecurringExpenseInput,
+  SavingsAccount,
+  SavingsAccountInput,
+  SavingsMovement,
+  SavingsMovementInput,
   UserSettings,
   UserSettingsInput,
+  getMovementBalanceDelta,
 } from '../../entities/finance';
 import { type AuthUser } from '../../features/auth';
 import {
@@ -58,6 +63,17 @@ import {
   updateRecurringExpense,
   validateRecurringInput,
 } from '../../features/recurring-expenses';
+import {
+  createSavingsAccount,
+  createSavingsMovement,
+  deleteSavingsAccount,
+  deleteSavingsMovement,
+  listSavingsAccounts,
+  listSavingsMovements,
+  updateSavingsAccount,
+  validateSavingsAccountInput,
+  validateSavingsMovementInput,
+} from '../../features/savings';
 import { fetchOrCreateUserSettings, saveUserSettings } from '../../features/settings';
 import {
   DEFAULT_PAGE_SIZE,
@@ -66,6 +82,7 @@ import {
   type UserSubcollection,
 } from '../../shared/api/firebase';
 import { getTodayISO } from '../../shared/lib/date';
+import { roundMoney } from '../../shared/lib/number';
 
 const ALL_SUBCOLLECTIONS: UserSubcollection[] = [
   'expenses',
@@ -74,6 +91,8 @@ const ALL_SUBCOLLECTIONS: UserSubcollection[] = [
   'recurringExpenses',
   'giftReminders',
   'loans',
+  'savingsAccounts',
+  'savingsMovements',
 ];
 
 interface UseFinanceWorkspaceOptions {
@@ -105,6 +124,8 @@ export function useFinanceWorkspace({
   const [recurringExpenses, setRecurringExpenses] = useState<RecurringExpense[]>([]);
   const [giftReminders, setGiftReminders] = useState<GiftReminder[]>([]);
   const [loans, setLoans] = useState<Loan[]>([]);
+  const [savingsAccounts, setSavingsAccounts] = useState<SavingsAccount[]>([]);
+  const [savingsMovements, setSavingsMovements] = useState<SavingsMovement[]>([]);
 
   const loadAllData = useCallback(
     async (uid: string, displayName: string, currentExpenseLimit = DEFAULT_PAGE_SIZE) => {
@@ -112,13 +133,24 @@ export function useFinanceWorkspace({
       setLoadError(null);
       try {
         const userSettings = await fetchOrCreateUserSettings(uid, displayName);
-        const [expRows, incRows, giftRows, recRows, remRows, loanRows] = await Promise.all([
+        const [
+          expRows,
+          incRows,
+          giftRows,
+          recRows,
+          remRows,
+          loanRows,
+          savAccountRows,
+          savMovementRows,
+        ] = await Promise.all([
           listExpenses(uid, currentExpenseLimit),
           listIncomes(uid),
           listGifts(uid),
           listRecurringExpenses(uid),
           listGiftReminders(uid),
           listLoans(uid),
+          listSavingsAccounts(uid),
+          listSavingsMovements(uid),
         ]);
         setSettings(userSettings);
         setExpenses(expRows);
@@ -127,6 +159,8 @@ export function useFinanceWorkspace({
         setRecurringExpenses(recRows);
         setGiftReminders(remRows);
         setLoans(loanRows);
+        setSavingsAccounts(savAccountRows);
+        setSavingsMovements(savMovementRows);
       } catch (err) {
         setLoadError(
           getUserFriendlyErrorMessage(
@@ -151,6 +185,8 @@ export function useFinanceWorkspace({
       setRecurringExpenses([]);
       setGiftReminders([]);
       setLoans([]);
+      setSavingsAccounts([]);
+      setSavingsMovements([]);
       setExpenseLimit(DEFAULT_PAGE_SIZE);
       setLoadError(null);
       return;
@@ -361,6 +397,99 @@ export function useFinanceWorkspace({
     }
   };
 
+  // ---------- Ahorros (entidades y físico con 4×1000) ----------
+  const saveSavingsAccount = async (input: SavingsAccountInput, editingId?: string) => {
+    if (!user) return;
+    if (editingId) {
+      await updateSavingsAccount(user.uid, editingId, input);
+      onNotify('Cuenta de ahorro actualizada.');
+    } else {
+      await createSavingsAccount(user.uid, input);
+      onNotify('Cuenta de ahorro creada.');
+    }
+    setSavingsAccounts(await listSavingsAccounts(user.uid));
+  };
+
+  const removeSavingsAccount = async (accountId: string) => {
+    if (!user) return;
+    try {
+      await deleteSavingsAccount(user.uid, accountId);
+      setSavingsAccounts((prev) => prev.filter((a) => a.id !== accountId));
+      onNotify('Cuenta de ahorro eliminada.');
+    } catch (err) {
+      onNotify(getUserFriendlyErrorMessage(err, 'No se pudo eliminar la cuenta de ahorro.'));
+    }
+  };
+
+  const addSavingsMovement = async (account: SavingsAccount, input: SavingsMovementInput) => {
+    if (!user) return;
+    const delta = getMovementBalanceDelta(input.type, input.amount, input.taxAmount);
+    const nextBalance = roundMoney(account.balance + delta);
+    if (nextBalance < 0) {
+      throw new Error('Saldo insuficiente para completar el retiro.');
+    }
+
+    await createSavingsMovement(user.uid, input);
+    await updateSavingsAccount(user.uid, account.id, {
+      name: account.name,
+      kind: account.kind,
+      institution: account.institution,
+      balance: nextBalance,
+      goalAmount: account.goalAmount,
+      annualRate: account.annualRate,
+      applies4x1000: account.applies4x1000,
+      notes: account.notes,
+    });
+
+    const [accRows, movRows] = await Promise.all([
+      listSavingsAccounts(user.uid),
+      listSavingsMovements(user.uid),
+    ]);
+    setSavingsAccounts(accRows);
+    setSavingsMovements(movRows);
+
+    if (input.type === 'retiro') {
+      onNotify(
+        input.taxAmount > 0
+          ? 'Retiro registrado incluyendo impuesto 4×1000.'
+          : 'Retiro registrado.'
+      );
+    } else if (input.type === 'rendimiento') {
+      onNotify('Aumento de la entidad sumado al saldo.');
+    } else {
+      onNotify('Aporte registrado.');
+    }
+  };
+
+  const removeSavingsMovement = async (movement: SavingsMovement) => {
+    if (!user) return;
+    try {
+      await deleteSavingsMovement(user.uid, movement.id);
+      const account = savingsAccounts.find((a) => a.id === movement.accountId);
+      if (account) {
+        const delta = getMovementBalanceDelta(movement.type, movement.amount, movement.taxAmount);
+        const revertedBalance = roundMoney(Math.max(0, account.balance - delta));
+        await updateSavingsAccount(user.uid, account.id, {
+          name: account.name,
+          kind: account.kind,
+          institution: account.institution,
+          balance: revertedBalance,
+          goalAmount: account.goalAmount,
+          annualRate: account.annualRate,
+          applies4x1000: account.applies4x1000,
+          notes: account.notes,
+        });
+        setSavingsAccounts(await listSavingsAccounts(user.uid));
+      }
+      setSavingsMovements((prev) => prev.filter((m) => m.id !== movement.id));
+      onNotify(
+        account ? 'Movimiento eliminado y saldo ajustado.' : 'Movimiento eliminado.'
+      );
+    } catch (err) {
+      onNotify(getUserFriendlyErrorMessage(err, 'No se pudo eliminar el movimiento.'));
+    }
+  };
+
   // ---------- Preferencias, respaldo validado y borrado total ----------
   const persistSettings = async (input: UserSettingsInput) => {
     if (!user) return;
@@ -416,6 +545,30 @@ export function useFinanceWorkspace({
         if (!ok) skipped += 1;
         return ok;
       });
+    const validSavingsAccounts = (backup.savingsAccounts || [])
+      .slice(0, 50)
+      .filter((item) => {
+        const ok =
+          item &&
+          typeof item.name === 'string' &&
+          typeof item.institution === 'string' &&
+          typeof item.notes === 'string' &&
+          validateSavingsAccountInput(item) === null;
+        if (!ok) skipped += 1;
+        return ok;
+      });
+    const validSavingsMovements = (backup.savingsMovements || [])
+      .slice(0, 100)
+      .filter((item) => {
+        const ok =
+          item &&
+          typeof item.accountId === 'string' &&
+          typeof item.accountName === 'string' &&
+          typeof item.notes === 'string' &&
+          validateSavingsMovementInput(item) === null;
+        if (!ok) skipped += 1;
+        return ok;
+      });
 
     for (const e of validExpenses) {
       await createExpense(user.uid, e);
@@ -439,6 +592,14 @@ export function useFinanceWorkspace({
     }
     for (const l of validLoans) {
       await createLoan(user.uid, l);
+      imported += 1;
+    }
+    for (const sa of validSavingsAccounts) {
+      await createSavingsAccount(user.uid, sa);
+      imported += 1;
+    }
+    for (const sm of validSavingsMovements) {
+      await createSavingsMovement(user.uid, sm);
       imported += 1;
     }
 
@@ -476,6 +637,8 @@ export function useFinanceWorkspace({
     recurringExpenses,
     giftReminders,
     loans,
+    savingsAccounts,
+    savingsMovements,
     reloadAll: () => {
       if (user) {
         loadAllData(user.uid, user.displayName || user.email?.split('@')[0] || 'Mi cuenta');
@@ -497,6 +660,10 @@ export function useFinanceWorkspace({
     addLoan,
     modifyLoan,
     removeLoan,
+    saveSavingsAccount,
+    removeSavingsAccount,
+    addSavingsMovement,
+    removeSavingsMovement,
     persistSettings,
     importBackup,
     wipeAllData,

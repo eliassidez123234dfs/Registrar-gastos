@@ -11,6 +11,7 @@ import {
   Income,
   Loan,
   QuickAddMode,
+  SavingsAccount,
   UserSettings,
 } from '../../../entities/finance';
 import { computeDailyAllowance, computeMonthSummary } from '../../../features/analytics';
@@ -35,6 +36,7 @@ interface OverviewPageProps {
   gifts: Gift[];
   giftReminders: GiftReminder[];
   loans: Loan[];
+  savingsAccounts: SavingsAccount[];
   settings: UserSettings;
   masked: boolean;
   onQuickAdd: (mode: QuickAddMode) => void;
@@ -53,6 +55,7 @@ export function OverviewPage({
   gifts,
   giftReminders,
   loans,
+  savingsAccounts,
   settings,
   masked,
   onQuickAdd,
@@ -99,6 +102,16 @@ export function OverviewPage({
         .reduce((s, l) => s + l.amount, 0),
     [loans]
   );
+
+  const savingsSummary = useMemo(() => {
+    const entity = savingsAccounts
+      .filter((a) => a.kind === 'entidad')
+      .reduce((s, a) => s + a.balance, 0);
+    const physical = savingsAccounts
+      .filter((a) => a.kind === 'fisico')
+      .reduce((s, a) => s + a.balance, 0);
+    return { entity, physical, total: entity + physical };
+  }, [savingsAccounts]);
 
   const upcomingReminders = useMemo(
     () =>
@@ -335,6 +348,28 @@ export function OverviewPage({
             onQuickAdd={onQuickAdd}
             onNavigate={onNavigate}
           />
+
+          <button
+            type="button"
+            onClick={() => onNavigate('ahorros')}
+            className="w-full text-left rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 hover:border-slate-300 dark:hover:border-slate-700 transition-colors"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="font-display text-sm font-semibold text-slate-900 dark:text-white">
+                Ahorros
+              </h2>
+              <span className="text-xs font-medium text-teal-700 dark:text-teal-400">
+                Ver detalle
+              </span>
+            </div>
+            <p className="mt-2 font-mono text-lg font-semibold tabular-nums text-teal-700 dark:text-teal-400">
+              {formatMoney(savingsSummary.total, currency, masked)}
+            </p>
+            <div className="mt-2 flex items-center justify-between gap-4 text-xs text-slate-600 dark:text-slate-400 font-mono tabular-nums">
+              <span>Entidades: {formatMoney(savingsSummary.entity, currency, masked)}</span>
+              <span>Físico: {formatMoney(savingsSummary.physical, currency, masked)}</span>
+            </div>
+          </button>
 
           <button
             type="button"

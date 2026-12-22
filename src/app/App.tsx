@@ -6,6 +6,7 @@ import { GiftsPage } from '../pages/gifts';
 import { IncomesPage } from '../pages/incomes';
 import { LoansPage } from '../pages/loans';
 import { OverviewPage } from '../pages/overview';
+import { SavingsPage } from '../pages/savings';
 import { SettingsPage } from '../pages/settings';
 import { testConnection } from '../shared/api/firebase';
 import { useOnlineStatus } from '../shared/hooks/useOnlineStatus';
@@ -133,6 +134,7 @@ function ClaroWorkspace() {
                 gifts={workspace.gifts}
                 giftReminders={workspace.giftReminders}
                 loans={workspace.loans}
+                savingsAccounts={workspace.savingsAccounts}
                 settings={workspace.settings}
                 masked={masked}
                 onQuickAdd={(mode) => openQuickAdd(mode)}
@@ -181,6 +183,19 @@ function ClaroWorkspace() {
               />
             )}
 
+            {activeTab === 'ahorros' && (
+              <SavingsPage
+                accounts={workspace.savingsAccounts}
+                movements={workspace.savingsMovements}
+                currency={resolvedCurrency}
+                masked={masked}
+                onSaveAccount={workspace.saveSavingsAccount}
+                onDeleteAccount={workspace.removeSavingsAccount}
+                onAddMovement={workspace.addSavingsMovement}
+                onDeleteMovement={workspace.removeSavingsMovement}
+              />
+            )}
+
             {activeTab === 'regalos' && (
               <GiftsPage
                 monthPrefix={monthPrefix}
@@ -223,6 +238,8 @@ function ClaroWorkspace() {
                 recurringExpenses={workspace.recurringExpenses}
                 giftReminders={workspace.giftReminders}
                 loans={workspace.loans}
+                savingsAccounts={workspace.savingsAccounts}
+                savingsMovements={workspace.savingsMovements}
                 darkMode={darkMode}
                 masked={masked}
                 onToggleTheme={toggleTheme}

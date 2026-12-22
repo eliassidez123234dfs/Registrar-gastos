@@ -7,6 +7,7 @@ import {
   HandCoins,
   LayoutDashboard,
   Moon,
+  PiggyBank,
   Plus,
   Settings,
   Sun,
@@ -20,6 +21,7 @@ const DESKTOP_NAV: { id: ActiveTab; label: string; icon: typeof LayoutDashboard 
   { id: 'resumen', label: 'Resumen', icon: LayoutDashboard },
   { id: 'gastos', label: 'Gastos', icon: CalendarDays },
   { id: 'ingresos', label: 'Ingresos', icon: Wallet },
+  { id: 'ahorros', label: 'Ahorros', icon: PiggyBank },
   { id: 'regalos', label: 'Regalos', icon: GiftIcon },
   { id: 'prestamos', label: 'Préstamos', icon: HandCoins },
   { id: 'ajustes', label: 'Ajustes', icon: Settings },
@@ -29,6 +31,7 @@ const MOBILE_NAV: { id: ActiveTab; label: string; icon: typeof LayoutDashboard }
   { id: 'resumen', label: 'Resumen', icon: LayoutDashboard },
   { id: 'gastos', label: 'Gastos', icon: CalendarDays },
   { id: 'ingresos', label: 'Ingresos', icon: Wallet },
+  { id: 'ahorros', label: 'Ahorros', icon: PiggyBank },
   { id: 'regalos', label: 'Regalos', icon: GiftIcon },
   { id: 'ajustes', label: 'Ajustes', icon: Settings },
 ];
@@ -189,7 +192,7 @@ export function AppShell({
         aria-label="Navegación inferior"
         className="lg:hidden fixed bottom-0 left-0 right-0 z-40 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md pb-safe"
       >
-        <div className="grid grid-cols-5 h-[60px] items-center">
+        <div className="grid grid-cols-6 h-[60px] items-center">
           {MOBILE_NAV.map((item) => {
             const Icon = item.icon;
             const active =

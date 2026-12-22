@@ -8,6 +8,8 @@ import {
   Income,
   Loan,
   RecurringExpense,
+  SavingsAccount,
+  SavingsMovement,
   UserSettings,
 } from '../../../entities/finance';
 import { escapeCSV } from '../../../shared/lib/download';
@@ -95,10 +97,12 @@ export function buildBackupJSON(
   gifts: Gift[],
   recurringExpenses: RecurringExpense[],
   giftReminders: GiftReminder[],
-  loans: Loan[]
+  loans: Loan[],
+  savingsAccounts: SavingsAccount[] = [],
+  savingsMovements: SavingsMovement[] = []
 ): string {
   const payload: BackupPayload = {
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     settings: {
       displayName: settings.displayName,
@@ -165,6 +169,30 @@ export function buildBackupJSON(
       status,
       notes,
     })),
+    savingsAccounts: savingsAccounts.map(
+      ({ name, kind, institution, balance, goalAmount, annualRate, applies4x1000, notes }) => ({
+        name,
+        kind,
+        institution,
+        balance,
+        goalAmount,
+        annualRate,
+        applies4x1000,
+        notes,
+      })
+    ),
+    savingsMovements: savingsMovements.map(
+      ({ accountId, accountName, accountKind, type, amount, taxAmount, date, notes }) => ({
+        accountId,
+        accountName,
+        accountKind,
+        type,
+        amount,
+        taxAmount,
+        date,
+        notes,
+      })
+    ),
   };
 
   return JSON.stringify(payload, null, 2);
@@ -202,6 +230,8 @@ export function parseBackupPayload(rawText: string): { payload: BackupPayload | 
       recurringExpenses: Array.isArray(candidate.recurringExpenses) ? candidate.recurringExpenses : [],
       giftReminders: Array.isArray(candidate.giftReminders) ? candidate.giftReminders : [],
       loans: Array.isArray(candidate.loans) ? candidate.loans : [],
+      savingsAccounts: Array.isArray(candidate.savingsAccounts) ? candidate.savingsAccounts : [],
+      savingsMovements: Array.isArray(candidate.savingsMovements) ? candidate.savingsMovements : [],
     },
     error: null,
   };
