@@ -1,0 +1,227 @@
+{
+  "entities": {
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Preferencias personales de moneda y metas de presupuesto del usuario.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "UID de Firebase Auth del propietario.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Nombre para mostrar del usuario.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "currency": {
+          "type": "string",
+          "description": "Código ISO de la moneda preferida.",
+          "enum": ["MXN", "USD", "COP", "EUR", "ARS", "CLP"]
+        },
+        "weeklyBudget": {
+          "type": "number",
+          "description": "Presupuesto objetivo semanal para gastos."
+        },
+        "fortnightlyTarget": {
+          "type": "number",
+          "description": "Meta de gasto máximo por quincena."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca temporal del servidor al crear."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Marca temporal del servidor al actualizar."
+        }
+      },
+      "required": ["userId", "displayName", "currency", "weeklyBudget", "fortnightlyTarget", "createdAt", "updatedAt"]
+    },
+    "Expense": {
+      "title": "Expense",
+      "description": "Registro de un gasto diario, entre semana o de fin de semana.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "amount": {
+          "type": "number"
+        },
+        "category": {
+          "type": "string",
+          "enum": ["comida", "transporte", "servicios", "hogar", "salud", "ocio", "otros"]
+        },
+        "paymentMethod": {
+          "type": "string",
+          "enum": ["efectivo", "debito", "credito", "transferencia"]
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "isWeekday": {
+          "type": "boolean"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "title", "amount", "category", "paymentMethod", "date", "isWeekday", "notes", "createdAt", "updatedAt"]
+    },
+    "Income": {
+      "title": "Income",
+      "description": "Registro de un ingreso quincenal (la 15), mensual o extraordinario.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "source": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "amount": {
+          "type": "number"
+        },
+        "frequency": {
+          "type": "string",
+          "enum": ["quincenal", "mensual", "extra"]
+        },
+        "fortnightSlot": {
+          "type": "integer",
+          "enum": [0, 1, 2],
+          "description": "1 = 1ra quincena (1-15), 2 = 2da quincena (16-fin), 0 = no aplica."
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "source", "amount", "frequency", "fortnightSlot", "date", "notes", "createdAt", "updatedAt"]
+    },
+    "Gift": {
+      "title": "Gift",
+      "description": "Registro de un regalo recibido o entregado en dinero u objeto.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "direction": {
+          "type": "string",
+          "enum": ["recibido", "dado"]
+        },
+        "person": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "occasion": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["dinero", "objeto"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "estimatedValue": {
+          "type": "number"
+        },
+        "includeInCashflow": {
+          "type": "boolean"
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 280
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["userId", "direction", "person", "occasion", "kind", "title", "estimatedValue", "includeInCashflow", "date", "notes", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Preferencias y metas de presupuesto privadas por usuario."
+    },
+    "/users/{userId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/Expense" },
+      "description": "Gastos diarios y entre semana privados del usuario."
+    },
+    "/users/{userId}/incomes/{incomeId}": {
+      "schema": { "$ref": "#/entities/Income" },
+      "description": "Ingresos quincenales, mensuales y extra privados del usuario."
+    },
+    "/users/{userId}/gifts/{giftId}": {
+      "schema": { "$ref": "#/entities/Gift" },
+      "description": "Regalos recibidos y dados privados del usuario."
+    }
+  }
+}

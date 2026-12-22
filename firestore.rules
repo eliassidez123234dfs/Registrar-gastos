@@ -1,0 +1,193 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny all reads and writes by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Shared Primitives ----------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateString(d) {
+      return d is string && d.size() == 10 && d.matches('^\\d{4}-\\d{2}-\\d{2}$');
+    }
+
+    function isValidAmount(n) {
+      return n is number && n > 0 && n <= 99999999;
+    }
+
+    function isValidNonNegative(n) {
+      return n is number && n >= 0 && n <= 99999999;
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+    function isValidUserSettings(data, userId) {
+      return data.keys().hasAll(['userId', 'displayName', 'currency', 'weeklyBudget', 'fortnightlyTarget', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'displayName', 'currency', 'weeklyBudget', 'fortnightlyTarget', 'createdAt', 'updatedAt'])
+        && data.userId is string && data.userId == userId && data.userId == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.currency in ['MXN', 'USD', 'COP', 'EUR', 'ARS', 'CLP']
+        && isValidNonNegative(data.weeklyBudget)
+        && isValidNonNegative(data.fortnightlyTarget)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidExpense(data, userId) {
+      return data.keys().hasAll(['userId', 'title', 'amount', 'category', 'paymentMethod', 'date', 'isWeekday', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'title', 'amount', 'category', 'paymentMethod', 'date', 'isWeekday', 'notes', 'createdAt', 'updatedAt'])
+        && data.userId is string && data.userId == userId && data.userId == request.auth.uid
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && isValidAmount(data.amount)
+        && data.category in ['comida', 'transporte', 'servicios', 'hogar', 'salud', 'ocio', 'otros']
+        && data.paymentMethod in ['efectivo', 'debito', 'credito', 'transferencia']
+        && isValidDateString(data.date)
+        && data.isWeekday is bool
+        && data.notes is string && data.notes.size() <= 280
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidIncome(data, userId) {
+      return data.keys().hasAll(['userId', 'source', 'amount', 'frequency', 'fortnightSlot', 'date', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'source', 'amount', 'frequency', 'fortnightSlot', 'date', 'notes', 'createdAt', 'updatedAt'])
+        && data.userId is string && data.userId == userId && data.userId == request.auth.uid
+        && data.source is string && data.source.size() >= 1 && data.source.size() <= 80
+        && isValidAmount(data.amount)
+        && data.frequency in ['quincenal', 'mensual', 'extra']
+        && data.fortnightSlot is int && data.fortnightSlot in [0, 1, 2]
+        && isValidDateString(data.date)
+        && data.notes is string && data.notes.size() <= 280
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGift(data, userId) {
+      return data.keys().hasAll(['userId', 'direction', 'person', 'occasion', 'kind', 'title', 'estimatedValue', 'includeInCashflow', 'date', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'direction', 'person', 'occasion', 'kind', 'title', 'estimatedValue', 'includeInCashflow', 'date', 'notes', 'createdAt', 'updatedAt'])
+        && data.userId is string && data.userId == userId && data.userId == request.auth.uid
+        && data.direction in ['recibido', 'dado']
+        && data.person is string && data.person.size() >= 1 && data.person.size() <= 80
+        && data.occasion is string && data.occasion.size() >= 1 && data.occasion.size() <= 60
+        && data.kind in ['dinero', 'objeto']
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && isValidNonNegative(data.estimatedValue)
+        && data.includeInCashflow is bool
+        && isValidDateString(data.date)
+        && data.notes is string && data.notes.size() <= 280
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // ---------- User Settings ----------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserSettings(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserSettings(incoming(), userId)
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'currency', 'weeklyBudget', 'fortnightlyTarget', 'updatedAt']);
+
+      allow delete: if false;
+
+      // ---------- Expenses Subcollection ----------
+      match /expenses/{expenseId} {
+        allow get: if isValidId(userId) && isValidId(expenseId) && isOwner(userId) && existing().userId == request.auth.uid;
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isValidId(userId) && isValidId(expenseId)
+          && isOwner(userId)
+          && isValidExpense(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) && isValidId(expenseId)
+          && isOwner(userId)
+          && isValidExpense(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'amount', 'category', 'paymentMethod', 'date', 'isWeekday', 'notes', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(expenseId) && isOwner(userId) && existing().userId == request.auth.uid;
+      }
+
+      // ---------- Incomes Subcollection ----------
+      match /incomes/{incomeId} {
+        allow get: if isValidId(userId) && isValidId(incomeId) && isOwner(userId) && existing().userId == request.auth.uid;
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isValidId(userId) && isValidId(incomeId)
+          && isOwner(userId)
+          && isValidIncome(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) && isValidId(incomeId)
+          && isOwner(userId)
+          && isValidIncome(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['source', 'amount', 'frequency', 'fortnightSlot', 'date', 'notes', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(incomeId) && isOwner(userId) && existing().userId == request.auth.uid;
+      }
+
+      // ---------- Gifts Subcollection ----------
+      match /gifts/{giftId} {
+        allow get: if isValidId(userId) && isValidId(giftId) && isOwner(userId) && existing().userId == request.auth.uid;
+        allow list: if isOwner(userId) && existing().userId == request.auth.uid;
+
+        allow create: if isValidId(userId) && isValidId(giftId)
+          && isOwner(userId)
+          && isValidGift(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+
+        allow update: if isValidId(userId) && isValidId(giftId)
+          && isOwner(userId)
+          && isValidGift(incoming(), userId)
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['direction', 'person', 'occasion', 'kind', 'title', 'estimatedValue', 'includeInCashflow', 'date', 'notes', 'updatedAt']);
+
+        allow delete: if isValidId(userId) && isValidId(giftId) && isOwner(userId) && existing().userId == request.auth.uid;
+      }
+    }
+  }
+}

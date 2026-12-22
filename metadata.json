@@ -1,0 +1,6 @@
+{
+  "name": "Claro",
+  "description": "Control personal de gastos diarios y entre semana, ingresos mensuales o quincenales (la 15) y regalos recibidos o dados, adaptable a móvil y escritorio.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
